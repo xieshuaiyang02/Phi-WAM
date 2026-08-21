@@ -1,0 +1,76 @@
+# RoboTwin policy entry for UniVLA.
+# Copy this directory to ${ROBOTWIN_ROOT}/policy/univla, then run eval.sh.
+
+policy_name: univla
+task_name: null
+task_config: null
+ckpt_setting: null
+seed: null
+instruction_type: seen
+
+# UniVLA paths.
+univla_repo: null
+checkpoint_path: null
+action_decoder_path: null
+lam_path: null
+action_stats_path: null
+unnorm_key: null
+
+# Model/runtime options.
+load_in_8bit: false
+load_in_4bit: false
+torch_dtype: bf16
+attn_implementation: flash_attention_2
+device: cuda:0
+center_crop: false
+
+# Decoder options.
+window_size: 12
+exec_horizon: 12
+action_dim: null
+decoder_tanh: false
+normalization: auto        # auto | none | q01_q99 | mean_std | min_max
+history_len: 1
+sample_latent_action: false
+temperature: 0.75
+top_p: 0.9
+
+# Future-prompt options. Use true only if action_decoder_path contains
+# future_prompt_projector/future_prompt_norm and lam_path points to UniVLA LAM.
+use_future_prompt: false
+future_prompt_num_tokens: null
+future_uncontrol_strategy: zero
+
+# RoboTwin control mode.
+# qpos is the recommended mode after fine-tuning a RobotTwin action decoder
+# whose output dim is left_arm_dim + 1 + right_arm_dim + 1.
+# ee is a fallback mode for a 7D single-arm delta end-effector decoder.
+action_type: qpos
+controlled_arm: right      # left | right | both; used only when action_type=ee and decoder outputs 7D
+delta_position_scale: 1.0
+delta_rotation_scale: 1.0
+gripper_threshold: 0.99
+qpos_binarize_gripper: false
+qpos_promote_future_close: false
+qpos_future_close_threshold: 0.5
+qpos_gripper_close_delay_steps: 0
+qpos_split_gripper_close: false
+qpos_split_gripper_close_threshold: 0.7
+qpos_split_gripper_open_threshold: 0.8
+qpos_split_gripper_close_max_per_chunk: 2
+qpos_force_close_on_stall: false
+qpos_force_close_min_chunks: 6
+qpos_stall_move_threshold: 0.12
+qpos_force_close_gripper_threshold: 1.0
+debug_gripper: true
+debug_qpos: true
+
+# Cameras used as model input. Multiple cameras are stitched horizontally,
+# matching finetune_robotwin.py's camera_names order.
+image_camera_names: head_camera,left_camera,right_camera
+
+# Optional live preview frame. When live_frame_dir is set, eval overwrites
+# latest.jpg from the selected camera every environment step.
+live_frame_dir: null
+live_frame_camera: head_camera
+live_frame_name: latest.jpg

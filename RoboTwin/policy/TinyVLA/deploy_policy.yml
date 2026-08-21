@@ -1,0 +1,15 @@
+# Basic experiment configuration (keep unchanged)
+policy_name: TinyVLA
+task_name: task_you_test
+task_config: null
+ckpt_setting: null
+seed: null
+instruction_type: unseen
+policy_conda_env: null
+
+# Add Parameters You Need
+state_path: null
+model_base: null # Base model path
+model_path: null # Model weights path
+enable_lore: False
+setting: NULL
