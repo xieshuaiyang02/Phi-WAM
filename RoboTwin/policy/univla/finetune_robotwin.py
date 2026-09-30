@@ -3,6 +3,7 @@ import math
 import os
 import pickle
 import random
+from bisect import bisect_right
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -187,58 +188,109 @@ class RobotWinHDF5Dataset(Dataset):
             saturation=0.2,
             hue=0.05,
         )
-        self.episodes = [self._load_episode(path) for path in self.dataset_paths]
+        self.episodes = []
+        self.window_offsets = [0]
+        for dataset_path in self.dataset_paths:
+            episode = self._index_episode(dataset_path)
+            self.episodes.append(episode)
+            self.window_offsets.append(self.window_offsets[-1] + episode["num_windows"])
 
-    def _load_episode(self, dataset_path: str):
-        print(f"Loading {dataset_path}")
+        print(
+            f"Indexed {len(self.episodes)} RoboTwin episodes with "
+            f"{self.window_offsets[-1]} valid length-{self.window_size} windows."
+        )
+
+    def _index_episode(self, dataset_path: str) -> dict[str, int | str]:
+        """Validate one episode and retain metadata only; image arrays stay on disk."""
         with h5py.File(dataset_path, "r") as root:
-            qpos = root["/observations/qpos"][()].astype(np.float32)
-            action = root["/action"][()].astype(np.float32)
-            instruction = read_instruction(root, dataset_path)
-            camera_images = {}
+            qpos = root["/observations/qpos"]
+            action = root["/action"]
+            if qpos.ndim != 2 or action.ndim != 2:
+                raise ValueError(
+                    f"{dataset_path} must contain rank-2 qpos/action arrays, "
+                    f"got {qpos.shape} and {action.shape}."
+                )
+            if qpos.shape != action.shape:
+                raise ValueError(
+                    f"{dataset_path} has mismatched qpos/action shapes: {qpos.shape} vs {action.shape}."
+                )
+
+            episode_length = int(action.shape[0])
             for camera_name in self.camera_names:
                 image_dataset = root[f"/observations/images/{camera_name}"]
-                camera_images[camera_name] = np.stack(
-                    [decode_image(image_dataset[idx]) for idx in range(image_dataset.shape[0])]
+                if len(image_dataset) != episode_length:
+                    raise ValueError(
+                        f"{dataset_path} camera `{camera_name}` has {len(image_dataset)} frames "
+                        f"but {episode_length} actions."
+                    )
+            if episode_length < self.window_size:
+                raise ValueError(
+                    f"{dataset_path} is shorter than window_size={self.window_size}: "
+                    f"length={episode_length}."
                 )
-        if len(action) < self.window_size + 1:
-            raise ValueError(f"{dataset_path} is shorter than window_size+1={self.window_size + 1}.")
-        return {"qpos": qpos, "action": action, "images": camera_images, "instruction": instruction}
+            instruction = read_instruction(root, dataset_path)
 
-    def __len__(self) -> int:
-        return len(self.episodes)
-
-    def __getitem__(self, episode_idx: int) -> dict[str, torch.Tensor | str]:
-        episode = self.episodes[episode_idx]
-        extra_frame_num = random.randint(0, 1)
-        sample_window = self.window_size + extra_frame_num
-        image_index = random.randint(0, len(episode["action"]) - sample_window)
-
-        action_chunk = episode["action"][image_index : image_index + self.window_size].copy()
-        qpos = episode["qpos"][image_index].copy()
-        image_chunks = {
-            camera_name: images[image_index : image_index + sample_window]
-            for camera_name, images in episode["images"].items()
+        return {
+            "path": dataset_path,
+            "length": episode_length,
+            "num_windows": episode_length - self.window_size + 1,
+            "instruction": instruction,
         }
 
-        current_camera_images = [image_chunks[camera_name][extra_frame_num] for camera_name in self.camera_names]
+    def __len__(self) -> int:
+        return self.window_offsets[-1]
+
+    def __getitem__(self, sample_idx: int) -> dict[str, torch.Tensor | str]:
+        sample_idx = int(sample_idx)
+        if sample_idx < 0:
+            sample_idx += len(self)
+        if sample_idx < 0 or sample_idx >= len(self):
+            raise IndexError(f"RoboTwin window index {sample_idx} is out of range for dataset length {len(self)}.")
+
+        episode_idx = bisect_right(self.window_offsets, sample_idx) - 1
+        episode = self.episodes[episode_idx]
+        current_index = sample_idx - self.window_offsets[episode_idx]
+        use_history = current_index > 0 and bool(random.randint(0, 1))
+
+        # Match LIBERO's frame-level loading semantics: every valid action-window
+        # anchor is an explicit sample.  Only the frames required by that sample
+        # are read from HDF5, so the 50-task dataset is never decoded into RAM at once.
+        with h5py.File(episode["path"], "r") as root:
+            action_chunk = np.asarray(
+                root["/action"][current_index : current_index + self.window_size],
+                dtype=np.float32,
+            )
+            qpos = np.asarray(root["/observations/qpos"][current_index], dtype=np.float32)
+            current_camera_images = {
+                camera_name: decode_image(root[f"/observations/images/{camera_name}"][current_index])
+                for camera_name in self.camera_names
+            }
+            lam_images = root[f"/observations/images/{self.lam_camera_name}"]
+            lam_goal_image = decode_image(lam_images[current_index + self.window_size - 1])
+            if use_history:
+                hist_frame_prev = decode_image(lam_images[current_index - 1])
+                hist_frame_goal = decode_image(lam_images[current_index + self.window_size - 2])
+
+        current_camera_image_list = [current_camera_images[name] for name in self.camera_names]
         if self.multi_image:
             pixel_values, _ = transform_camera_images(
-                current_camera_images,
+                current_camera_image_list,
                 self.image_transform,
                 self.color_aug,
             )
         else:
-            image_vla = compose_camera_image(current_camera_images)
+            image_vla = compose_camera_image(current_camera_image_list)
             image_vla = self.color_aug(image_vla)
             pixel_values = self.image_transform(image_vla)
-        lam_current_image = image_to_pil(image_chunks[self.lam_camera_name][extra_frame_num])
-        lam_goal_image = image_to_pil(image_chunks[self.lam_camera_name][-1])
+        lam_current_image = image_to_pil(current_camera_images[self.lam_camera_name])
+        lam_goal_image = image_to_pil(lam_goal_image)
 
         initial_pixel_values_hist, target_pixel_values_hist = None, None
-        if extra_frame_num > 0:
-            hist_frame_prev = image_to_pil(image_chunks[self.lam_camera_name][0])
-            hist_frame_goal = image_to_pil(image_chunks[self.lam_camera_name][self.window_size])
+        if use_history:
+            # Previous overlapping latent action is [t - 1, t + H - 2], while
+            # the current latent action and continuous target are [t, t + H - 1].
+            hist_frame_prev = image_to_pil(hist_frame_prev)
+            hist_frame_goal = image_to_pil(hist_frame_goal)
             initial_pixel_values_hist = self.image_transform_lam(self.resize_img(hist_frame_prev))
             target_pixel_values_hist = self.image_transform_lam(self.resize_img(hist_frame_goal))
 
@@ -680,6 +732,9 @@ class WrappedModel(nn.Module):
                 {
                     "arm_action_loss": arm_loss.detach(),
                     "gripper_loss": gripper_loss.detach(),
+                    "gripper_accuracy": (
+                        (torch.sigmoid(gripper_logits) >= 0.5) == gripper_targets.bool()
+                    ).float().mean().detach(),
                 }
             )
         else:
@@ -690,6 +745,25 @@ class WrappedModel(nn.Module):
                 loss = loss * weights.view(1, 1, -1)
             loss_one_step = loss[:, 0].mean()
             loss = loss.mean()
+
+            if len(self.gripper_indices) == 2:
+                left_gripper_idx, right_gripper_idx = self.gripper_indices
+                action_info.update(
+                    {
+                        "left_arm_l1": F.l1_loss(
+                            pred_action[..., :left_gripper_idx],
+                            target_actions[..., :left_gripper_idx],
+                        ).detach(),
+                        "right_arm_l1": F.l1_loss(
+                            pred_action[..., left_gripper_idx + 1 : right_gripper_idx],
+                            target_actions[..., left_gripper_idx + 1 : right_gripper_idx],
+                        ).detach(),
+                        "gripper_l1": F.l1_loss(
+                            pred_action[..., self.gripper_indices],
+                            target_actions[..., self.gripper_indices],
+                        ).detach(),
+                    }
+                )
 
         action_info["action_loss"] = loss.detach()
         gate_targets = self.build_future_gate_targets(batch)
@@ -857,7 +931,11 @@ class FinetuneRobotWinConfig:
     action_dim: int = 14
     proprio_dim: int = 14
     gripper_loss_weight: float = 1.0
-    gripper_bce_loss: bool = True
+    # ACT and OpenVLA-OFT's ALOHA recipe regress the complete continuous dual-arm
+    # action, including grippers, with L1.  Keep BCE as an explicit ablation and
+    # for loading older checkpoints, but do not discard RoboTwin's continuous
+    # gripper trajectory by default.
+    gripper_bce_loss: bool = False
     gripper_bce_threshold: float = 0.5
     gripper_indices: Optional[str] = None
     freeze_vla: bool = False
@@ -875,7 +953,9 @@ class FinetuneRobotWinConfig:
     lora_dropout: float = 0.0
     use_quantization: bool = False
     save_latest_checkpoint_only: bool = True
-    use_future_prompt: bool = False
+    # Phi-WAM configuration: three current views plus a gated future feature from
+    # the selected (normally head) LAM camera.
+    use_future_prompt: bool = True
     future_prompt_num_tokens: Optional[int] = None
     future_gate_loss_coef: float = 0.02
     future_gate_min: float = 0.2
@@ -1106,6 +1186,10 @@ def finetune(cfg: FinetuneRobotWinConfig) -> None:
                         for key in (
                             "arm_action_loss",
                             "gripper_loss",
+                            "gripper_accuracy",
+                            "left_arm_l1",
+                            "right_arm_l1",
+                            "gripper_l1",
                             "future_gate_loss",
                             "future_gate_mean",
                             "future_gate_target_mean",
@@ -1149,6 +1233,7 @@ def save_checkpoint(cfg, step, wrapped_model, processor, run_dir, adapter_dir):
         "num_cameras": model_to_save.num_cameras,
         "gripper_loss_weight": cfg.gripper_loss_weight,
         "gripper_bce_loss": cfg.gripper_bce_loss,
+        "action_loss_type": "arm_l1_gripper_bce" if cfg.gripper_bce_loss else "l1",
         "gripper_bce_threshold": cfg.gripper_bce_threshold,
         "gripper_indices": infer_gripper_indices(cfg.action_dim, cfg.gripper_indices),
         "future_gate_loss_coef": cfg.future_gate_loss_coef,

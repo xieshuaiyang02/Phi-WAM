@@ -46,6 +46,8 @@ torchrun "${torchrun_args[@]}" \
   --adapter_tmp_dir "${ADAPTER_TMP_DIR:-${univla_root}/adapter-tmp/robotwin}" \
   --camera_name "${CAMERA_NAME:-cam_high}" \
   --camera_names "${CAMERA_NAMES:-cam_high,cam_left_wrist,cam_right_wrist}" \
+  --lam_camera_name "${LAM_CAMERA_NAME:-cam_high}" \
+  --multi_image "${MULTI_IMAGE:-True}" \
   --batch_size "${BATCH_SIZE:-4}" \
   --grad_accumulation_steps "${GRAD_ACCUMULATION_STEPS:-2}" \
   --max_steps "${MAX_STEPS:-10000}" \
@@ -54,13 +56,13 @@ torchrun "${torchrun_args[@]}" \
   --action_dim "${ACTION_DIM:-14}" \
   --proprio_dim "${PROPRIO_DIM:-14}" \
   --window_size "${WINDOW_SIZE:-12}" \
-  --use_future_prompt "${USE_FUTURE_PROMPT:-False}" \
+  --use_future_prompt "${USE_FUTURE_PROMPT:-True}" \
   --future_gate_loss_coef "${FUTURE_GATE_LOSS_COEF:-0.02}" \
   --future_gate_min "${FUTURE_GATE_MIN:-0.2}" \
   --future_gate_max "${FUTURE_GATE_MAX:-0.9}" \
   --future_gate_tau "${FUTURE_GATE_TAU:-0.25}" \
   --future_gate_init_bias "${FUTURE_GATE_INIT_BIAS:--1.0}" \
-  --gripper_bce_loss "${GRIPPER_BCE_LOSS:-True}" \
+  --gripper_bce_loss "${GRIPPER_BCE_LOSS:-False}" \
   --gripper_loss_weight "${GRIPPER_LOSS_WEIGHT:-1.0}" \
   --gripper_bce_threshold "${GRIPPER_BCE_THRESHOLD:-0.5}" \
   --wandb_mode "${WANDB_MODE:-offline}" \

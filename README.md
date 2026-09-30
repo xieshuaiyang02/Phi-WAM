@@ -1,6 +1,6 @@
 <div align="center">
 
-# Φ-WAM V2
+# Φ-WAM
 
 ### Action-Relevant Feature-Space World Action Model for Vision-Language Manipulation
 
@@ -13,9 +13,6 @@ of an action directly in a frozen visual feature space. It represents intended t
 task-conditioned discrete specification, predicts chunk-aligned consequence features, and uses an
 evidence-calibrated decoder to decide how strongly predictive evidence should influence each action
 chunk.
-
-This repository snapshot is the **V2** implementation, including the RoboTwin 2.0 bimanual policy
-adapter in addition to the LIBERO and LIBERO-Plus evaluation pipeline.
 
 > [!IMPORTANT]
 > This repository is a research snapshot. Model weights and datasets are not included. The
@@ -193,60 +190,9 @@ If the benchmark metadata is installed in a nonstandard layout, pass
 
 ## Results
 
-### LIBERO Long
-
-Success rates (%) under the standard LIBERO Long protocol reported in the paper:
-
-| Method | Success |
-| --- | ---: |
-| LAPA | 55.4 |
-| UniVLA | 92.0 |
-| pi0.5 | 92.4 |
-| OpenVLA-OFT | 94.5 |
-| Fast-WAM | 95.2 |
-| VLA-JEPA | 95.8 |
-| **Phi-WAM** | **96.5** |
-
-### LIBERO-Plus Long
-
-All values below are success rates (%) using matched third-person RGB and zero-shot evaluation after
-training only on LIBERO-10 demonstrations.
-
-| Model | Overall |
-| --- | ---: |
-| OpenVLA | 14.3 |
-| OpenVLA-OFTw | 52.2 |
-| NORA | 36.6 |
-| WorldVLA | 8.2 |
-| UniVLA | 39.9 |
-| VLANeXt | 50.9 |
-| **Φ-WAM** | **55.0** |
-
-Φ-WAM category breakdown:
-
-| Camera | Robot | Language | Light | Background | Noise | Layout | Overall |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 5.3 | 52.2 | 91.6 | 74.1 | 91.0 | 22.3 | 77.2 | **55.0** |
-
-Ablation on the same benchmark:
-
-| Variant | Success | Drop |
-| --- | ---: | ---: |
-| Reactive VLA (no future features) | 39.9 | -15.1 |
-| Generic future features | 45.6 | -9.4 |
-| Φ-WAM without calibration loss | 50.1 | -4.9 |
-| **Φ-WAM** | **55.0** | - |
-
-### Real-world manipulation
-
-Success rates (%) over 30 trials per task:
-
-| Method | Single-stage placement | Compositional placement | Drawer-bowl sequence | Average |
-| --- | ---: | ---: | ---: | ---: |
-| pi0.5 | 60.0 | 46.7 | 33.3 | 46.7 |
-| Fast-WAM | 56.7 | 43.3 | 36.7 | 45.6 |
-| VLA-JEPA | 66.7 | 60.0 | 40.0 | 55.6 |
-| **Phi-WAM** | **83.3** | **76.7** | **66.7** | **75.6** |
+The complete simulation, real-world, and ablation tables are maintained in
+[`EXPERIMENT_RESULTS.md`](EXPERIMENT_RESULTS.md). RoboTwin results remain marked as TODO until the
+ongoing evaluation is complete.
 
 ## RoboTwin 2.0
 

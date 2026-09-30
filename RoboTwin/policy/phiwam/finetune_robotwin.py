@@ -3,7 +3,6 @@ import math
 import os
 import pickle
 import random
-from bisect import bisect_right
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -188,109 +187,77 @@ class RobotWinHDF5Dataset(Dataset):
             saturation=0.2,
             hue=0.05,
         )
-        self.episodes = []
-        self.window_offsets = [0]
-        for dataset_path in self.dataset_paths:
-            episode = self._index_episode(dataset_path)
-            self.episodes.append(episode)
-            self.window_offsets.append(self.window_offsets[-1] + episode["num_windows"])
+        self.episodes = [self._load_episode(path) for path in self.dataset_paths]
 
-        print(
-            f"Indexed {len(self.episodes)} RoboTwin episodes with "
-            f"{self.window_offsets[-1]} valid length-{self.window_size} windows."
-        )
-
-    def _index_episode(self, dataset_path: str) -> dict[str, int | str]:
-        """Validate one episode and retain metadata only; image arrays stay on disk."""
+    def _load_episode(self, dataset_path: str):
+        print(f"Loading {dataset_path}")
         with h5py.File(dataset_path, "r") as root:
-            qpos = root["/observations/qpos"]
-            action = root["/action"]
-            if qpos.ndim != 2 or action.ndim != 2:
-                raise ValueError(
-                    f"{dataset_path} must contain rank-2 qpos/action arrays, "
-                    f"got {qpos.shape} and {action.shape}."
-                )
-            if qpos.shape != action.shape:
-                raise ValueError(
-                    f"{dataset_path} has mismatched qpos/action shapes: {qpos.shape} vs {action.shape}."
-                )
-
-            episode_length = int(action.shape[0])
+            qpos = root["/observations/qpos"][()].astype(np.float32)
+            action = root["/action"][()].astype(np.float32)
+            instruction = read_instruction(root, dataset_path)
+            camera_images = {}
             for camera_name in self.camera_names:
                 image_dataset = root[f"/observations/images/{camera_name}"]
-                if len(image_dataset) != episode_length:
-                    raise ValueError(
-                        f"{dataset_path} camera `{camera_name}` has {len(image_dataset)} frames "
-                        f"but {episode_length} actions."
-                    )
-            if episode_length < self.window_size:
-                raise ValueError(
-                    f"{dataset_path} is shorter than window_size={self.window_size}: "
-                    f"length={episode_length}."
+                camera_images[camera_name] = np.stack(
+                    [decode_image(image_dataset[idx]) for idx in range(image_dataset.shape[0])]
                 )
-            instruction = read_instruction(root, dataset_path)
-
-        return {
-            "path": dataset_path,
-            "length": episode_length,
-            "num_windows": episode_length - self.window_size + 1,
-            "instruction": instruction,
-        }
+        if qpos.ndim != 2 or action.ndim != 2:
+            raise ValueError(
+                f"{dataset_path} must contain rank-2 qpos/action arrays, got {qpos.shape} and {action.shape}."
+            )
+        if qpos.shape != action.shape:
+            raise ValueError(f"{dataset_path} has mismatched qpos/action shapes: {qpos.shape} vs {action.shape}.")
+        for camera_name, images in camera_images.items():
+            if len(images) != len(action):
+                raise ValueError(
+                    f"{dataset_path} camera `{camera_name}` has {len(images)} frames but {len(action)} actions."
+                )
+        if len(action) < self.window_size + 1:
+            raise ValueError(f"{dataset_path} is shorter than window_size+1={self.window_size + 1}.")
+        return {"qpos": qpos, "action": action, "images": camera_images, "instruction": instruction}
 
     def __len__(self) -> int:
-        return self.window_offsets[-1]
+        return len(self.episodes)
 
-    def __getitem__(self, sample_idx: int) -> dict[str, torch.Tensor | str]:
-        sample_idx = int(sample_idx)
-        if sample_idx < 0:
-            sample_idx += len(self)
-        if sample_idx < 0 or sample_idx >= len(self):
-            raise IndexError(f"RoboTwin window index {sample_idx} is out of range for dataset length {len(self)}.")
-
-        episode_idx = bisect_right(self.window_offsets, sample_idx) - 1
+    def __getitem__(self, episode_idx: int) -> dict[str, torch.Tensor | str]:
         episode = self.episodes[episode_idx]
-        current_index = sample_idx - self.window_offsets[episode_idx]
-        use_history = current_index > 0 and bool(random.randint(0, 1))
+        extra_frame_num = random.randint(0, 1)
+        sample_window = self.window_size + extra_frame_num
+        image_index = random.randint(0, len(episode["action"]) - sample_window)
 
-        # Match LIBERO's frame-level loading semantics: every valid action-window
-        # anchor is an explicit sample.  Only the frames required by that sample
-        # are read from HDF5, so the 50-task dataset is never decoded into RAM at once.
-        with h5py.File(episode["path"], "r") as root:
-            action_chunk = np.asarray(
-                root["/action"][current_index : current_index + self.window_size],
-                dtype=np.float32,
-            )
-            qpos = np.asarray(root["/observations/qpos"][current_index], dtype=np.float32)
-            current_camera_images = {
-                camera_name: decode_image(root[f"/observations/images/{camera_name}"][current_index])
-                for camera_name in self.camera_names
-            }
-            lam_images = root[f"/observations/images/{self.lam_camera_name}"]
-            lam_goal_image = decode_image(lam_images[current_index + self.window_size - 1])
-            if use_history:
-                hist_frame_prev = decode_image(lam_images[current_index - 1])
-                hist_frame_goal = decode_image(lam_images[current_index + self.window_size - 2])
+        # `extra_frame_num=1` teaches the VLA to condition on the next observation
+        # while receiving the preceding transition as action history.  The continuous
+        # action target and proprioception must move forward by the same amount;
+        # otherwise half of the samples pair o_{t+1} with q_t and a_{t:t+H}.
+        current_index = image_index + extra_frame_num
 
-        current_camera_image_list = [current_camera_images[name] for name in self.camera_names]
+        action_chunk = episode["action"][current_index : current_index + self.window_size].copy()
+        qpos = episode["qpos"][current_index].copy()
+        image_chunks = {
+            camera_name: images[image_index : image_index + sample_window]
+            for camera_name, images in episode["images"].items()
+        }
+
+        current_camera_images = [image_chunks[camera_name][extra_frame_num] for camera_name in self.camera_names]
         if self.multi_image:
             pixel_values, _ = transform_camera_images(
-                current_camera_image_list,
+                current_camera_images,
                 self.image_transform,
                 self.color_aug,
             )
         else:
-            image_vla = compose_camera_image(current_camera_image_list)
+            image_vla = compose_camera_image(current_camera_images)
             image_vla = self.color_aug(image_vla)
             pixel_values = self.image_transform(image_vla)
-        lam_current_image = image_to_pil(current_camera_images[self.lam_camera_name])
-        lam_goal_image = image_to_pil(lam_goal_image)
+        lam_current_image = image_to_pil(image_chunks[self.lam_camera_name][extra_frame_num])
+        lam_goal_image = image_to_pil(image_chunks[self.lam_camera_name][-1])
 
         initial_pixel_values_hist, target_pixel_values_hist = None, None
-        if use_history:
-            # Previous overlapping latent action is [t - 1, t + H - 2], while
-            # the current latent action and continuous target are [t, t + H - 1].
-            hist_frame_prev = image_to_pil(hist_frame_prev)
-            hist_frame_goal = image_to_pil(hist_frame_goal)
+        if extra_frame_num > 0:
+            hist_frame_prev = image_to_pil(image_chunks[self.lam_camera_name][0])
+            # Previous overlapping latent action: [t, t + H - 1].  The current
+            # latent action above is [t + 1, t + H].
+            hist_frame_goal = image_to_pil(image_chunks[self.lam_camera_name][self.window_size - 1])
             initial_pixel_values_hist = self.image_transform_lam(self.resize_img(hist_frame_prev))
             target_pixel_values_hist = self.image_transform_lam(self.resize_img(hist_frame_goal))
 
@@ -917,8 +884,6 @@ class FinetuneRobotWinConfig:
     dataset_name: str = "robotwin"
     run_root_dir: Path = Path("runs/robotwin")
     adapter_tmp_dir: Path = Path("adapter-tmp/robotwin")
-    resume_checkpoint_dir: Optional[Path] = None
-    resume_step: int = 0
 
     camera_name: str = "cam_high"
     camera_names: str = "cam_high,cam_left_wrist,cam_right_wrist"
@@ -1004,20 +969,6 @@ def finetune(cfg: FinetuneRobotWinConfig) -> None:
         exp_id += f"--{cfg.run_id_note}"
     run_dir = cfg.run_root_dir / exp_id
     adapter_dir = cfg.adapter_tmp_dir / exp_id
-    if cfg.resume_checkpoint_dir is not None:
-        resume_checkpoint_dir = Path(cfg.resume_checkpoint_dir)
-        if cfg.resume_step <= 0:
-            raise ValueError("resume_step must be positive when resume_checkpoint_dir is set.")
-        if resume_checkpoint_dir.name != str(cfg.resume_step):
-            raise ValueError(
-                f"resume_checkpoint_dir must end in /{cfg.resume_step}, got {resume_checkpoint_dir}."
-            )
-        if not resume_checkpoint_dir.is_dir():
-            raise FileNotFoundError(f"Resume checkpoint directory not found: {resume_checkpoint_dir}")
-        run_dir = resume_checkpoint_dir.parent
-        adapter_dir = cfg.adapter_tmp_dir / run_dir.name
-    elif cfg.resume_step != 0:
-        raise ValueError("resume_checkpoint_dir is required when resume_step is non-zero.")
     os.makedirs(run_dir, exist_ok=True)
 
     AutoConfig.register("openvla", OpenVLAConfig)
@@ -1048,20 +999,14 @@ def finetune(cfg: FinetuneRobotWinConfig) -> None:
         vla = vla.to(device_id)
 
     if cfg.use_lora:
-        if cfg.resume_checkpoint_dir is not None:
-            resume_adapter_dir = adapter_dir / str(cfg.resume_step)
-            if not (resume_adapter_dir / "adapter_config.json").is_file():
-                raise FileNotFoundError(f"Resume LoRA adapter not found: {resume_adapter_dir}")
-            vla = PeftModel.from_pretrained(vla, resume_adapter_dir, is_trainable=True)
-        else:
-            lora_config = LoraConfig(
-                r=cfg.lora_rank,
-                lora_alpha=min(cfg.lora_rank, 16),
-                lora_dropout=cfg.lora_dropout,
-                target_modules="all-linear",
-                init_lora_weights="gaussian",
-            )
-            vla = get_peft_model(vla, lora_config)
+        lora_config = LoraConfig(
+            r=cfg.lora_rank,
+            lora_alpha=min(cfg.lora_rank, 16),
+            lora_dropout=cfg.lora_dropout,
+            target_modules="all-linear",
+            init_lora_weights="gaussian",
+        )
+        vla = get_peft_model(vla, lora_config)
         if distributed_state.is_main_process:
             vla.print_trainable_parameters()
 
@@ -1113,39 +1058,8 @@ def finetune(cfg: FinetuneRobotWinConfig) -> None:
         num_cameras=len(camera_names),
         multi_image=cfg.multi_image,
     ).to(device_id)
-    if cfg.resume_checkpoint_dir is not None:
-        decoder_path = Path(cfg.resume_checkpoint_dir) / f"action_decoder-{cfg.resume_step}.pt"
-        if not decoder_path.is_file():
-            raise FileNotFoundError(f"Resume action decoder not found: {decoder_path}")
-        decoder_checkpoint = torch.load(decoder_path, map_location="cpu")
-        checkpoint_arch = decoder_checkpoint.get("decoder_arch")
-        if checkpoint_arch is not None and checkpoint_arch != wrapped_model.decoder_arch:
-            raise ValueError(
-                f"Decoder architecture mismatch: checkpoint={checkpoint_arch}, current={wrapped_model.decoder_arch}."
-            )
-        wrapped_model.action_decoder.load_state_dict(decoder_checkpoint["action_decoder"], strict=True)
-        if wrapped_model.camera_embedding is not None:
-            wrapped_model.camera_embedding.data.copy_(decoder_checkpoint["camera_embedding"])
-        if cfg.use_future_prompt:
-            wrapped_model.future_prompt_projector.load_state_dict(
-                decoder_checkpoint["future_prompt_projector"], strict=True
-            )
-            wrapped_model.future_prompt_norm.load_state_dict(
-                decoder_checkpoint["future_prompt_norm"], strict=True
-            )
-        if distributed_state.is_main_process:
-            print(
-                f"Resumed model weights from step {cfg.resume_step}: "
-                f"adapter={adapter_dir / str(cfg.resume_step)}, decoder={decoder_path}"
-            )
     optimizer = AdamW([p for p in wrapped_model.parameters() if p.requires_grad], lr=cfg.learning_rate, weight_decay=1e-3)
     scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=int(cfg.max_steps * 0.8), gamma=0.1)
-    if cfg.resume_step > 0:
-        lr_scale = scheduler.gamma ** (cfg.resume_step // scheduler.step_size)
-        for param_group in optimizer.param_groups:
-            param_group["lr"] = cfg.learning_rate * lr_scale
-        scheduler.last_epoch = cfg.resume_step
-        scheduler._last_lr = [param_group["lr"] for param_group in optimizer.param_groups]
 
     dataset = RobotWinHDF5Dataset(
         dataset_paths,
@@ -1183,11 +1097,11 @@ def finetune(cfg: FinetuneRobotWinConfig) -> None:
 
     recent_losses = deque(maxlen=cfg.grad_accumulation_steps)
     recent_action_accuracies = deque(maxlen=cfg.grad_accumulation_steps)
-    current_step = cfg.resume_step
+    current_step = 0
     micro_batch_count = 0
     wrapped_model.train()
     optimizer.zero_grad()
-    with tqdm.tqdm(total=cfg.max_steps, initial=cfg.resume_step, leave=False) as progress:
+    with tqdm.tqdm(total=cfg.max_steps, leave=False) as progress:
         while current_step < cfg.max_steps:
             for batch_idx, batch in enumerate(dataloader):
                 batch["initial_pixel_values"] = batch["initial_pixel_values"].to(device_id)

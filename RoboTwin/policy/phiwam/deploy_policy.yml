@@ -32,7 +32,7 @@ exec_horizon: 8
 action_dim: null
 decoder_tanh: false
 normalization: auto        # auto | none | q01_q99 | mean_std | min_max
-history_len: 1
+history_len: 0    # 默认1
 sample_latent_action: false
 temperature: 0.75
 top_p: 0.9

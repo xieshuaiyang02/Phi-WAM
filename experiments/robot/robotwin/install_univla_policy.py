@@ -32,7 +32,7 @@ def main() -> None:
         f"  cd {target_dir}\n"
         "  bash eval.sh move_can_pot demo_randomized "
         "<POLICY_CHECKPOINT> <ACTION_DECODER> 0 0 "
-        "<ACTION_STATS_PATH> <PROJECT_ROOT> qpos False"
+        "<ACTION_STATS_PATH> <PROJECT_ROOT> qpos"
     )
 
 
