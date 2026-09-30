@@ -16,9 +16,8 @@ chunk.
 
 > [!IMPORTANT]
 > This repository is a research snapshot. Model weights and datasets are not included. The
-> reproducible simulation recipe in this README covers **zero-shot LIBERO-Plus Long**; the RoboTwin
-> policy, data conversion, training, and evaluation code is available, while RoboTwin benchmark
-> results are still in progress.
+> reproducible simulation recipe in this README covers **zero-shot LIBERO-Plus Long**. The ongoing
+> RoboTwin integration and its benchmark results are not included in this release.
 
 ## Method
 
@@ -55,7 +54,7 @@ it is not a patch-level spatial attention mechanism.
 | LIBERO-Plus Long recipe | Available |
 | Pretrained checkpoints | Coming soon |
 | Public paper and BibTeX | Coming soon |
-| RoboTwin policy integration | Available |
+| RoboTwin policy integration | Not released |
 | RoboTwin benchmark results | TODO |
 
 ## Installation
@@ -196,10 +195,9 @@ ongoing evaluation is complete.
 
 ## RoboTwin 2.0
 
-The repository now includes a RoboTwin 2.0 adapter with three-camera observations, head-camera
-future feature prediction, typed current/future pooling, gated fusion, proprioception, and 14-D
-bimanual action chunks. See [`experiments/robot/robotwin/README.md`](experiments/robot/robotwin/README.md)
-for data conversion, training, and evaluation instructions.
+The Phi-WAM RoboTwin integration is under active development and is intentionally not included in
+this repository snapshot. Training, evaluation, and benchmark results will be released after the
+implementation and evaluation protocol are finalized.
 
 | Benchmark | Observation | Training scope | Result |
 | --- | --- | --- | ---: |
@@ -216,7 +214,6 @@ reported as a final benchmark result.
 | `prismatic/` | VLA backbone, RLDS pipeline, evidence gate, and action decoder |
 | `vla-scripts/finetune_libero.py` | LIBERO-Plus Long zero-shot training entry point |
 | `experiments/robot/libero/run_libero_dual.py` | LIBERO-Plus Long rollout evaluator |
-| `experiments/robot/robotwin/` | RoboTwin conversion, training, and policy adapter |
 | `assets/phi-wam/` | Method figures used by this README |
 
 ## Citation

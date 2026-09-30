@@ -13,7 +13,7 @@ gpu_id=${6:-0}
 action_stats_path=${7:-}
 univla_repo=${8:-${UNIVLA_REPO:?Pass the project checkout as argument 8 or set UNIVLA_REPO}}
 action_type=${9:-qpos}
-use_future_prompt=${10:-${USE_FUTURE_PROMPT:-}}
+use_future_prompt=${10:-False}
 lam_path=${11:-}
 future_prompt_num_tokens=${12:-}
 live_frame_dir=${13:-${LIVE_FRAME_DIR:-"${script_dir}/../../live_frames/${task_name}"}}
@@ -22,7 +22,6 @@ gripper_bce=${15:-${GRIPPER_BCE:-}}
 gripper_bce_threshold=${16:-${GRIPPER_BCE_THRESHOLD:-}}
 live_future_image_path=${17:-${LIVE_FUTURE_IMAGE_PATH:-}}
 live_future_image_interval=${18:-${LIVE_FUTURE_IMAGE_INTERVAL:-}}
-eval_video_log=${19:-${EVAL_VIDEO_LOG:-}}
 
 if [[ -z "${action_stats_path}" ]]; then
     if [[ -f "${checkpoint_path}/dataset_stats.pkl" ]]; then
@@ -41,7 +40,6 @@ echo -e "\033[33mGPU id: ${gpu_id}\033[0m"
 echo -e "\033[33mAction stats: ${action_stats_path:-none}\033[0m"
 echo -e "\033[33mLive frame: ${live_frame_dir}/latest.jpg\033[0m"
 echo -e "\033[33mLive future DINO: ${live_future_image_path:-none}\033[0m"
-echo -e "\033[33mSave evaluation videos: ${eval_video_log:-task-config default}\033[0m"
 
 cd "${script_dir}/../.."
 
@@ -55,11 +53,8 @@ overrides=(
     --policy_name "${policy_name}"
     --univla_repo "${univla_repo}"
     --action_type "${action_type}"
+    --use_future_prompt "${use_future_prompt}"
 )
-
-if [[ -n "${use_future_prompt}" ]]; then
-    overrides+=(--use_future_prompt "${use_future_prompt}")
-fi
 
 if [[ -n "${action_stats_path}" ]]; then
     overrides+=(--action_stats_path "${action_stats_path}")
@@ -87,9 +82,6 @@ if [[ -n "${live_future_image_path}" ]]; then
 fi
 if [[ -n "${live_future_image_interval}" ]]; then
     overrides+=(--live_future_image_interval "${live_future_image_interval}")
-fi
-if [[ -n "${eval_video_log}" ]]; then
-    overrides+=(--eval_video_log "${eval_video_log}")
 fi
 
 PYTHONWARNINGS=ignore::UserWarning \
