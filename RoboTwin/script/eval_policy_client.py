@@ -245,6 +245,20 @@ def main(usr_args):
     with open(f"./task_config/{task_config}.yml", "r", encoding="utf-8") as f:
         args = yaml.load(f.read(), Loader=yaml.FullLoader)
 
+    # Keep an explicit CLI/config video override when the task configuration
+    # is loaded.  Otherwise demo_clean.yml's default `true` wins.
+    if usr_args.get("eval_video_log") is not None:
+        eval_video_log = usr_args["eval_video_log"]
+        if isinstance(eval_video_log, str):
+            normalized = eval_video_log.strip().lower()
+            if normalized in {"true", "1", "yes", "on"}:
+                eval_video_log = True
+            elif normalized in {"false", "0", "no", "off"}:
+                eval_video_log = False
+            else:
+                raise ValueError(f"Invalid eval_video_log value: {eval_video_log!r}")
+        args["eval_video_log"] = bool(eval_video_log)
+
     args['task_name'] = task_name
     args["task_config"] = task_config
     args["ckpt_setting"] = ckpt_setting
@@ -427,6 +441,8 @@ def eval_policy(task_name,
         results = generate_episode_descriptions(args["task_name"], episode_info_list, test_num)
         instruction = np.random.choice(results[0][instruction_type])
         TASK_ENV.set_instruction(instruction=instruction)  # set language instruction
+        TASK_ENV.eval_episode_current = TASK_ENV.test_num + 1
+        TASK_ENV.eval_episode_total = test_num
 
         if TASK_ENV.eval_video_path is not None:
             ffmpeg = subprocess.Popen(

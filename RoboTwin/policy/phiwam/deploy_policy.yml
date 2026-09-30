@@ -1,0 +1,72 @@
+# RoboTwin policy entry for UniVLA.
+# Copy this directory to ${ROBOTWIN_ROOT}/policy/phiwam, then run eval.sh.
+
+policy_name: phiwam
+task_name: null
+task_config: null
+ckpt_setting: null
+seed: null
+instruction_type: seen
+
+# UniVLA paths.
+univla_repo: null
+checkpoint_path: null
+action_decoder_path: null
+lam_path: null
+action_stats_path: null
+unnorm_key: null
+
+# Model/runtime options.
+load_in_8bit: false
+load_in_4bit: false
+torch_dtype: bf16
+attn_implementation: flash_attention_2
+device: cuda:0
+center_crop: false
+
+# Decoder options.
+window_size: 12
+# Replan after a short prefix of each predicted chunk.  Executing all 12 steps
+# open-loop is brittle for contact-rich bimanual tasks.
+exec_horizon: 8
+action_dim: null
+decoder_tanh: false
+normalization: auto        # auto | none | q01_q99 | mean_std | min_max
+history_len: 1
+sample_latent_action: false
+temperature: 0.75
+top_p: 0.9
+
+# Future-prompt options. Use true only if action_decoder_path contains
+# future_prompt_projector/future_prompt_norm and lam_path points to UniVLA LAM.
+# null loads the training choice from action_decoder checkpoint metadata.
+# Set false explicitly only for a no-future ablation.
+use_future_prompt: null
+future_prompt_num_tokens: null
+future_uncontrol_strategy: zero
+
+# Dual-arm RoboTwin control only.
+# qpos/qpos_direct use [left arm, left gripper, right arm, right gripper].
+# ee is accepted only for a native 16D dual-arm absolute end-effector decoder.
+action_type: qpos
+gripper_bce: false              # Auto-enabled when action_decoder checkpoint records gripper_bce_loss=true.
+gripper_bce_threshold: 0.5
+debug_gripper: false
+debug_qpos: false
+
+# Cameras used as model input. New checkpoints default to multi-image when
+# action_decoder_path records multi_image=true; set false only to force legacy stitching.
+image_camera_names: head_camera,left_camera,right_camera
+lam_camera_name: null
+multi_image: null
+
+# Optional live preview frame. When live_frame_dir is set, eval overwrites
+# latest.jpg from the selected camera every environment step.
+live_frame_dir: null
+live_frame_camera: head_camera
+live_frame_name: latest.jpg
+
+# Optional future visual feature preview. When set and use_future_prompt=true,
+# eval overwrites this image with current LAM camera | future DINO PCA | delta heatmap.
+live_future_image_path: null
+live_future_image_interval: 1

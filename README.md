@@ -1,10 +1,10 @@
 <div align="center">
 
-# Φ-WAM
+# Φ-WAM V2
 
 ### Action-Relevant Feature-Space World Action Model for Vision-Language Manipulation
 
-[Method](#method) · [Installation](#installation) · [LIBERO-Plus Long](#libero-plus-long) · [Results](#results)
+[Method](#method) · [Installation](#installation) · [LIBERO-Plus Long](#libero-plus-long) · [Results](#results) · [RoboTwin](#robotwin-20)
 
 </div>
 
@@ -14,10 +14,14 @@ task-conditioned discrete specification, predicts chunk-aligned consequence feat
 evidence-calibrated decoder to decide how strongly predictive evidence should influence each action
 chunk.
 
+This repository snapshot is the **V2** implementation, including the RoboTwin 2.0 bimanual policy
+adapter in addition to the LIBERO and LIBERO-Plus evaluation pipeline.
+
 > [!IMPORTANT]
-> This repository is a research snapshot. Model weights are not released yet. The reproducible
-> simulation recipe in this README is limited to **zero-shot LIBERO-Plus Long**. RoboTwin policy
-> training and evaluation are not implemented; only basic simulator setup is listed.
+> This repository is a research snapshot. Model weights and datasets are not included. The
+> reproducible simulation recipe in this README covers **zero-shot LIBERO-Plus Long**; the RoboTwin
+> policy, data conversion, training, and evaluation code is available, while RoboTwin benchmark
+> results are still in progress.
 
 ## Method
 
@@ -54,7 +58,8 @@ it is not a patch-level spatial attention mechanism.
 | LIBERO-Plus Long recipe | Available |
 | Pretrained checkpoints | Coming soon |
 | Public paper and BibTeX | Coming soon |
-| RoboTwin policy integration | Not implemented |
+| RoboTwin policy integration | Available |
+| RoboTwin benchmark results | TODO |
 
 ## Installation
 
@@ -188,8 +193,24 @@ If the benchmark metadata is installed in a nonstandard layout, pass
 
 ## Results
 
-All values below are success rates (%) on **LIBERO-Plus Long**, using third-person RGB and zero-shot
-evaluation after training only on LIBERO-10 demonstrations.
+### LIBERO Long
+
+Success rates (%) under the standard LIBERO Long protocol reported in the paper:
+
+| Method | Success |
+| --- | ---: |
+| LAPA | 55.4 |
+| UniVLA | 92.0 |
+| pi0.5 | 92.4 |
+| OpenVLA-OFT | 94.5 |
+| Fast-WAM | 95.2 |
+| VLA-JEPA | 95.8 |
+| **Phi-WAM** | **96.5** |
+
+### LIBERO-Plus Long
+
+All values below are success rates (%) using matched third-person RGB and zero-shot evaluation after
+training only on LIBERO-10 demonstrations.
 
 | Model | Overall |
 | --- | ---: |
@@ -197,6 +218,7 @@ evaluation after training only on LIBERO-10 demonstrations.
 | OpenVLA-OFTw | 52.2 |
 | NORA | 36.6 |
 | WorldVLA | 8.2 |
+| UniVLA | 39.9 |
 | VLANeXt | 50.9 |
 | **Φ-WAM** | **55.0** |
 
@@ -208,30 +230,37 @@ evaluation after training only on LIBERO-10 demonstrations.
 
 Ablation on the same benchmark:
 
-| Variant | Overall |
-| --- | ---: |
-| Reactive VLA | 39.9 |
-| Generic future features | 45.6 |
-| Φ-WAM without calibration loss | 50.1 |
-| **Φ-WAM** | **55.0** |
+| Variant | Success | Drop |
+| --- | ---: | ---: |
+| Reactive VLA (no future features) | 39.9 | -15.1 |
+| Generic future features | 45.6 | -9.4 |
+| Φ-WAM without calibration loss | 50.1 | -4.9 |
+| **Φ-WAM** | **55.0** | - |
 
-## RoboTwin Environment Setup
+### Real-world manipulation
 
-RoboTwin policy integration is intentionally outside the current release scope. To prepare only the
-simulator environment, follow the official RoboTwin 2.0 setup:
+Success rates (%) over 30 trials per task:
 
-```bash
-conda create -n robotwin python=3.10 -y
-conda activate robotwin
+| Method | Single-stage placement | Compositional placement | Drawer-bowl sequence | Average |
+| --- | ---: | ---: | ---: | ---: |
+| pi0.5 | 60.0 | 46.7 | 33.3 | 46.7 |
+| Fast-WAM | 56.7 | 43.3 | 36.7 | 45.6 |
+| VLA-JEPA | 66.7 | 60.0 | 40.0 | 55.6 |
+| **Phi-WAM** | **83.3** | **76.7** | **66.7** | **75.6** |
 
-git clone --recurse-submodules https://github.com/RoboTwin-Platform/RoboTwin.git
-cd RoboTwin
-bash scripts/_install.sh
-bash scripts/_download_assets.sh
-```
+## RoboTwin 2.0
 
-Verify the Vulkan installation with `vulkaninfo`. No RoboTwin training or evaluation command in this
-repository should be treated as a supported Φ-WAM integration.
+The repository now includes a RoboTwin 2.0 adapter with three-camera observations, head-camera
+future feature prediction, typed current/future pooling, gated fusion, proprioception, and 14-D
+bimanual action chunks. See [`experiments/robot/robotwin/README.md`](experiments/robot/robotwin/README.md)
+for data conversion, training, and evaluation instructions.
+
+| Benchmark | Observation | Training scope | Result |
+| --- | --- | --- | ---: |
+| RoboTwin 2.0 clean tasks | Head + left wrist + right wrist RGB | Multi-task bimanual fine-tuning | **TODO** |
+
+The TODO is intentional: RoboTwin evaluation is ongoing, and no preliminary or incomplete number is
+reported as a final benchmark result.
 
 ## Repository Layout
 
@@ -241,6 +270,7 @@ repository should be treated as a supported Φ-WAM integration.
 | `prismatic/` | VLA backbone, RLDS pipeline, evidence gate, and action decoder |
 | `vla-scripts/finetune_libero.py` | LIBERO-Plus Long zero-shot training entry point |
 | `experiments/robot/libero/run_libero_dual.py` | LIBERO-Plus Long rollout evaluator |
+| `experiments/robot/robotwin/` | RoboTwin conversion, training, and policy adapter |
 | `assets/phi-wam/` | Method figures used by this README |
 
 ## Citation

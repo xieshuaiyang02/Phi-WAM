@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-UNIVLA_ROOT=${UNIVLA_ROOT:?Set UNIVLA_ROOT to the project checkout}
-ROBOTWIN_ROOT=${ROBOTWIN_ROOT:-"${UNIVLA_ROOT}/RoboTwin"}
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ROBOTWIN_ROOT=${ROBOTWIN_ROOT:-$(cd "${script_dir}/../.." && pwd)}
+UNIVLA_ROOT=${UNIVLA_ROOT:-$(cd "${ROBOTWIN_ROOT}/.." && pwd)}
 TASK_CONFIG=${TASK_CONFIG:-demo_clean}
 SEED=${SEED:-0}
 GPU_ID=${GPU_ID:-0}
 ACTION_TYPE=${ACTION_TYPE:-qpos}
-USE_FUTURE_PROMPT=${USE_FUTURE_PROMPT:-False}
+USE_FUTURE_PROMPT=${USE_FUTURE_PROMPT:-}
 LAM_PATH=${LAM_PATH:-}
 FUTURE_PROMPT_NUM_TOKENS=${FUTURE_PROMPT_NUM_TOKENS:-}
+LIVE_FUTURE_IMAGE_INTERVAL=${LIVE_FUTURE_IMAGE_INTERVAL:-1}
 
 if [[ -z "${CKPT_DIR:-}" || -z "${DECODER_PATH:-}" || -z "${STATS_PATH:-}" ]]; then
   echo "Please export CKPT_DIR, DECODER_PATH, and STATS_PATH before running this script." >&2
@@ -121,7 +123,10 @@ for task in "${TASKS[@]}"; do
   log_dir="${ROBOTWIN_ROOT}/eval_result/_logs"
   mkdir -p "${log_dir}"
   log_path="${log_dir}/${task}_$(date +%Y%m%d_%H%M%S).log"
+  live_future_image_path="${LIVE_FUTURE_IMAGE_PATH:-"${ROBOTWIN_ROOT}/live_frames/${task}/future_dino.jpg"}"
 
+  LIVE_FUTURE_IMAGE_PATH="${live_future_image_path}" \
+  LIVE_FUTURE_IMAGE_INTERVAL="${LIVE_FUTURE_IMAGE_INTERVAL}" \
   bash eval.sh "${task}" "${TASK_CONFIG}" \
     "${CKPT_DIR}" \
     "${DECODER_PATH}" \

@@ -152,3 +152,33 @@ dmypy.json
 # Caches and Datasets
 cache/
 data/
+
+# Project-local checkpoints, datasets, runs, and simulator outputs
+/resources/
+/runs/
+/adapter-tmp/
+/checkpoints/
+/results/
+/LIBERO-plus/
+/RoboTwin/live_frames/
+/RoboTwin/eval_result/
+/RoboTwin/data/
+/dataset_stats.pkl
+
+# Local user/runtime state and temporary backup copies
+/.config/
+/.local/
+*.pre_*
+*.orig
+
+# Model and dataset payloads are distributed separately
+*.ckpt
+*.pt
+*.pth
+*.safetensors
+*.h5
+*.hdf5
+*.tar
+*.tar.gz
+*.tgz
+*.zip
