@@ -15,14 +15,9 @@
   <img src="assets/phi-wam/figure1-overview.png" width="100%" alt="Φ-WAM overview">
 </p>
 
-Φ-WAM is a latent world action model for vision-language manipulation. It predicts
-control-relevant transition specifications from the current observation and instruction, uses a
-frozen latent world model to forecast their consequences in feature space, and calibrates the
-resulting evidence before generating an action chunk.
-
-This guide uses **LIBERO Long** as a complete example. The underlying data loader and evaluator also
-support LIBERO Spatial, Object, Goal, and LIBERO-Plus Long when their matching datasets, benchmark
-packages, checkpoints, and normalization statistics are supplied.
+Φ-WAM predicts control-relevant transitions and their future effects, then calibrates this evidence
+to generate robot actions. The quick start below covers **LIBERO Long**; other LIBERO suites and
+LIBERO-Plus Long are also supported with their corresponding data and benchmark installations.
 
 ## Model
 
@@ -30,27 +25,17 @@ packages, checkpoints, and normalization statistics are supplied.
   <img src="assets/phi-wam/figure2-architecture.png" width="100%" alt="Φ-WAM architecture">
 </p>
 
-The model combines a 7B vision-language backbone, a two-stage latent transition model, and an
-evidence-calibrated action decoder. It uses four transition tokens, a 16-entry codebook with
-128-dimensional embeddings, and a 12-step action horizon. The example below uses primary and wrist
-images together with 9-D proprioception; the implementation also supports single-view policies.
+The model uses a 7B vision-language backbone, four transition tokens, and a 12-step action horizon.
+The released LIBERO Long checkpoint uses primary and wrist images with 9-D proprioception.
 
-**Implementation note.** The current frozen world-model path uses control-irrelevant codebook index
-0 when the control-irrelevant code is disabled. This codebook entry is not a zero vector, so it is
-not numerically identical to setting the corresponding embedding to zero as written in the paper.
-The released checkpoint retains the behavior used by the current implementation; its exact
-historical Stage-2 checkpoint provenance has not been independently established.
-The included Stage-2 pretraining code also loads only Stage-1 parameters whose names contain `vq`
-or `action_latent`, and freezes the control-irrelevant codebook but not its query branch. These
-details differ from the paper's description of Stage-2 initialization and freezing; they do not
-establish how the separately distributed upstream Stage-2 checkpoint was trained.
+**Reproducibility note:** The current code selects control-irrelevant codebook index 0 rather than
+a zero vector. Its Stage-2 initialization and freezing also differ from the paper's description;
+the provenance of the distributed Stage-2 checkpoint has not been independently verified. The
+released dual-view policy does not use the paper's single-view LIBERO-Plus evaluation setting.
 
 ## Quick Start: LIBERO Long
 
-The example assumes Linux, an NVIDIA GPU, CUDA, and Conda. Commands are run from the repository
-root. The downloadable VLA initialization and Stage-2 latent-action model are upstream pretrained
-assets, not a fine-tuned Φ-WAM policy. The separately released Φ-WAM LIBERO Long checkpoint can
-be downloaded for evaluation as shown below.
+Run the following commands from the repository root on Linux with an NVIDIA GPU, CUDA, and Conda.
 
 ### 1. Set up the environment
 
@@ -79,17 +64,12 @@ MUJOCO_GL=egl PYOPENGL_PLATFORM=egl \
 ```
 
 Follow the [LIBERO setup instructions](https://github.com/Lifelong-Robot-Learning/LIBERO) to
-configure its assets, BDDL files, and initialization states. Verify that the simulator assets are
-available before evaluation. LIBERO-Plus is a separate benchmark installation; use the appropriate
-`libero` package for the benchmark being evaluated. Headless EGL rendering also requires a working
-system EGL loader and graphics driver; for example, on Ubuntu the `libegl1` and `libgl1` packages
-provide the loader libraries.
+configure its assets and initialization states. LIBERO-Plus requires a separate installation.
+Headless evaluation requires a working EGL driver.
 
 ### 2. Download model assets and demonstrations
 
-The following commands use the `huggingface-cli` installed with this project's pinned
-`huggingface_hub` version. Both training and evaluation need the Stage-2 latent-action checkpoint
-and DINOv2 encoder:
+Training and evaluation both require the Stage-2 latent-action model and DINOv2 encoder:
 
 ```bash
 export PHIWAM_ASSETS="$PWD/assets-local"
@@ -103,8 +83,8 @@ huggingface-cli download qwbu/univla-latent-action-model lam-stage-2.ckpt \
 python -c 'import torch; torch.hub.load("facebookresearch/dinov2", "dinov2_vitb14_reg", pretrained=True, trust_repo=True)'
 ```
 
-For training, additionally download the upstream VLA initialization and LIBERO Long RLDS data. If
-you only want to evaluate the released Φ-WAM checkpoint, skip these two downloads and Step 3:
+For training, also download the VLA initialization and LIBERO Long demonstrations. Skip this block
+and Step 3 if you only want to evaluate:
 
 ```bash
 huggingface-cli download qwbu/univla-7b \
@@ -114,12 +94,7 @@ huggingface-cli download openvla/modified_libero_rlds \
   --local-dir "$PHIWAM_ASSETS/modified_libero_rlds"
 ```
 
-The base VLA and released fine-tuned policy are each about 15 GB, the Stage-2 checkpoint is about
-2.8 GB, and the Long RLDS data about 3.7 GB; allow additional space for DINOv2 and caches. Access
-to model assets may require accepting upstream license terms and signing in with `huggingface-cli login`.
-For offline use, set `PHIWAM_DINOV2_REPO` to a local DINOv2 checkout and `TORCH_HOME` to its
-prepopulated weight cache. Stage-1 latent-action pretraining additionally needs T5-base; use
-`PHIWAM_T5_PATH` to select a local copy if needed.
+Some model assets require accepting their upstream licenses and signing in with `huggingface-cli login`.
 
 ### 3. Train Φ-WAM on LIBERO Long
 
@@ -135,18 +110,8 @@ CUDA_VISIBLE_DEVICES=0,1,2,3 NUM_GPUS=4 \
   bash scripts/train_libero_long.sh
 ```
 
-The launcher uses `libero_10_no_noops`, LoRA rank 32, a learning rate of `3.5e-4`, per-GPU batch
-size 8, gradient accumulation 2, and the teacher-conditioned gate-calibration objective. With four
-GPUs, its effective batch size is `4 × 8 × 2 = 64`. `MAX_STEPS` counts optimizer updates, not
-epochs. Change `NUM_GPUS`, `PER_DEVICE_BATCH_SIZE`, `GRAD_ACCUMULATION_STEPS`, `MAX_STEPS`, or
-`SAVE_STEPS` to suit the available resources; the example is not a claim that every reported
-experiment used these exact settings.
-
-For an installation smoke test, set `NUM_GPUS=1 MAX_STEPS=1 SAVE_STEPS=1 WANDB_MODE=disabled`.
-This still loads the real model and dataset and requires sufficient GPU memory. The default W&B
-mode is offline.
-
-At a save step, training writes two matching artifacts:
+The default global batch size is `4 × 8 × 2 = 64`; `MAX_STEPS` counts optimizer updates. Adjust
+`PER_DEVICE_BATCH_SIZE` and `GRAD_ACCUMULATION_STEPS` for your hardware. Training saves:
 
 ```text
 $RUN_ROOT/
@@ -154,16 +119,14 @@ $RUN_ROOT/
 └── <run-name>--10000_chkpt/     # merged VLA, processor and dataset statistics
 ```
 
-The run name and full output paths are printed during training. Select the decoder and merged
-policy from the **same step**; both are required for evaluation.
+Use the decoder and merged policy from the **same step** for evaluation.
 
 ### 4. Evaluate LIBERO Long
 
 To evaluate the released 10,000-step checkpoint instead of training, download the merged policy,
 matching action decoder, and dataset statistics from our model repository:
 
-**Upload in progress:** wait until all model shards and the decoder are available before running
-the following commands. The repository may be incomplete while the upload is running.
+**Upload in progress:** wait until all model files are available before downloading.
 
 ```bash
 huggingface-cli download shuaiyangX/Phi-WAM-LIBERO-Long \
@@ -176,12 +139,7 @@ export LAM_CHECKPOINT="$PHIWAM_ASSETS/lam/lam-stage-2.ckpt"
 CUDA_VISIBLE_DEVICES=0 bash scripts/eval_libero_long.sh
 ```
 
-The separately downloaded Stage-2 latent-action checkpoint and DINOv2 encoder in Step 2 are also
-required at evaluation time. The released checkpoint uses primary and wrist images with 9-D
-proprioception; it should not be equated with the paper's third-person-only LIBERO-Plus setup.
-Its training step is not itself an estimate of success rate.
-
-To evaluate a checkpoint produced by your own training run, use matching artifacts instead:
+To evaluate your own checkpoint, set the two paths to its matching artifacts instead:
 
 ```bash
 export POLICY_CHECKPOINT="$RUN_ROOT/<run-name>--10000_chkpt"
@@ -191,18 +149,13 @@ export ACTION_DECODER="$RUN_ROOT/<run-name>/action_decoder-10000.pt"
 CUDA_VISIBLE_DEVICES=0 bash scripts/eval_libero_long.sh
 ```
 
-The default evaluates all ten Long tasks with 50 episodes per task. The policy predicts 12 actions
-and executes 6 before replanning; set `EXEC_HORIZON` to change this evaluation setting. Logs are
-written to `experiments/eval_logs/`, and the latest frame is overwritten at
-`rollouts/live_libero_long.jpg`. `NUM_TRIALS=1` is useful for a smoke test but is not a comparable
-benchmark result. The launcher defaults to EGL rendering on headless systems.
+The default evaluates 50 episodes per task, predicts 12 actions, and executes 6 before replanning.
+Set `EXEC_HORIZON` to change the execution horizon. The latest frame is saved to
+`rollouts/live_libero_long.jpg` and logs to `experiments/eval_logs/`.
 
-To select another supported suite, configure `DATASET_NAME` for training and `TASK_SUITE_NAME` and
-`UNNORM_KEY` for evaluation. For LIBERO-Plus Long, install the LIBERO-Plus benchmark and assets,
-select `TASK_SUITE_NAME=libero_plus_10`, and use the normalization key matching the Long training
-checkpoint. The evaluator's optional LIBERO-Plus classification and results flags can be passed
-after the launcher name. Do not mix normalization statistics or action-decoder checkpoints from
-different training runs.
+For other LIBERO suites, set `DATASET_NAME` for training and `TASK_SUITE_NAME` and `UNNORM_KEY`
+for evaluation. For LIBERO-Plus Long, install LIBERO-Plus and use
+`TASK_SUITE_NAME=libero_plus_10` with the checkpoint's matching normalization key.
 
 ## Results
 
@@ -215,16 +168,6 @@ with 50 episodes per task; values are mean ± standard error across three random
 
 The paper reports **55.0%** zero-shot success on LIBERO-Plus Long and **75.6%** average success
 across the three real-world tasks. Refer to the paper for protocols, comparisons, and ablations.
-
-## Repository Layout
-
-| Path | Purpose |
-| --- | --- |
-| `latent_action_model/` | Transition learning and frozen latent world model |
-| `prismatic/` | VLA backbone, RLDS loading, evidence gate, and action decoder |
-| `vla-scripts/finetune_libero_lam_teacher_gate.py` | Policy fine-tuning with teacher-conditioned gate calibration |
-| `experiments/robot/libero/run_libero_dual.py` | LIBERO and LIBERO-Plus rollout evaluator |
-| `scripts/` | Training and evaluation launchers |
 
 ## Citation
 
