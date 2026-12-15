@@ -4,7 +4,9 @@
 
 ### A Latent World Action Model Conditioned on Control-Relevant Transitions for Vision-Language Manipulation
 
-[Paper](https://arxiv.org/abs/2612.06836) · [Quick Start](#quick-start-libero-long) · [Model](#model) · [Results](#results) · [Citation](#citation)
+📑 [arXiv](https://arxiv.org/abs/2612.06836) ·
+🏠 [Project Page](https://phi-wam.netlify.app/) ·
+[🚀 Quick Start](#quick-start-libero-long) · [Results](#results)
 
 </div>
 
