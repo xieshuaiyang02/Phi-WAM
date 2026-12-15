@@ -7,6 +7,7 @@ set -euo pipefail
 : "${RUN_ROOT:?Set RUN_ROOT to the output directory.}"
 
 NUM_GPUS="${NUM_GPUS:-1}"
+DATASET_NAME="${DATASET_NAME:-libero_10_no_noops}"
 PER_DEVICE_BATCH_SIZE="${PER_DEVICE_BATCH_SIZE:-8}"
 GRAD_ACCUMULATION_STEPS="${GRAD_ACCUMULATION_STEPS:-2}"
 MAX_STEPS="${MAX_STEPS:-10000}"
@@ -19,7 +20,7 @@ torchrun --standalone --nnodes 1 --nproc-per-node "${NUM_GPUS}" \
   --vla_path "${VLA_CHECKPOINT}" \
   --lam_path "${LAM_CHECKPOINT}" \
   --data_root_dir "${RLDS_ROOT}" \
-  --dataset_name libero_10_no_noops \
+  --dataset_name "${DATASET_NAME}" \
   --run_root_dir "${RUN_ROOT}" \
   --batch_size "${PER_DEVICE_BATCH_SIZE}" \
   --grad_accumulation_steps "${GRAD_ACCUMULATION_STEPS}" \
@@ -40,4 +41,5 @@ torchrun --standalone --nnodes 1 --nproc-per-node "${NUM_GPUS}" \
   --lora_dropout 0.0 \
   --image_aug True \
   --save_latest_checkpoint_only False \
-  --wandb_mode "${WANDB_MODE}"
+  --wandb_mode "${WANDB_MODE}" \
+  "$@"

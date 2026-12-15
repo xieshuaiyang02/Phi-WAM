@@ -4,57 +4,42 @@
 
 ### A Latent World Action Model Conditioned on Control-Relevant Transitions for Vision-Language Manipulation
 
-[Method](#method) · [Installation](#installation) · [Model Assets](#model-assets) · [LIBERO Long](#libero-long) · [Results](#results)
+[Paper](https://arxiv.org/abs/2612.06836) · [Quick Start](#quick-start-libero-long) · [Model](#model) · [Results](#results) · [Citation](#citation)
 
 </div>
 
-Φ-WAM predicts control-relevant latent transition specifications, uses them to forecast future
-representations at the action-chunk horizon, and selectively fuses this predictive evidence into a
-continuous-action policy through a consistency-calibrated gate. The policy retains the current
-observation as its primary control pathway and does not reconstruct future RGB frames.
-
-This public release is intentionally scoped to the **standard LIBERO Long (`libero_10`) benchmark**.
-RoboTwin and VLABench integrations, local datasets, training outputs, and machine-specific paths are
-not part of the repository.
-
-## Method
-
 <p align="center">
-  <img src="assets/phi-wam/figure1-overview.png" width="100%" alt="Latest Φ-WAM overview from the paper">
+  <img src="assets/phi-wam/figure1-overview.png" width="100%" alt="Φ-WAM overview">
 </p>
 
-The method has two stages:
+Φ-WAM is a latent world action model for vision-language manipulation. It predicts
+control-relevant transition specifications from the current observation and instruction, uses a
+frozen latent world model to forecast their consequences in feature space, and calibrates the
+resulting evidence before generating an action chunk.
 
-1. **Control-relevant transition learning.** A two-stage latent-action model first absorbs
-   control-irrelevant changes and then learns four task-conditioned transition tokens from paired
-   observations.
-2. **Selective foresight policy.** A 7B Prismatic VLM predicts the transition specification from
-   the current observation and instruction. A frozen latent world model predicts the corresponding
-   future DINOv2 features, while an evidence-calibration gate controls their contribution to the
-   action decoder.
+This guide uses **LIBERO Long** as a complete example. The underlying data loader and evaluator also
+support LIBERO Spatial, Object, Goal, and LIBERO-Plus Long when their matching datasets, benchmark
+packages, checkpoints, and normalization statistics are supplied.
+
+## Model
 
 <p align="center">
-  <img src="assets/phi-wam/figure2-architecture.png" width="100%" alt="Latest Φ-WAM architecture from the paper">
+  <img src="assets/phi-wam/figure2-architecture.png" width="100%" alt="Φ-WAM architecture">
 </p>
 
-The released LIBERO policy uses an action horizon of 12, four transition tokens, a 16-entry
-codebook, and 128-dimensional transition embeddings. The training code supports third-person-only
-or third-person-plus-wrist input and optional proprioception; the example below uses the
-primary+wrist+proprio configuration stored by the current checkpoint format.
+The model combines a 7B vision-language backbone, a two-stage latent transition model, and an
+evidence-calibrated action decoder. It uses four transition tokens, a 16-entry codebook with
+128-dimensional embeddings, and a 12-step action horizon. The example below uses primary and wrist
+images together with 9-D proprioception; the implementation also supports single-view policies.
 
-## Release Status
+## Quick Start: LIBERO Long
 
-| Component | Status |
-| --- | --- |
-| LIBERO Long training and evaluation | Available |
-| Latent transition / world-model implementation | Available |
-| Multi-camera and proprioceptive policy inputs | Available |
-| Public base VLA and Stage-2 LAM assets | Available from the upstream UniVLA release |
-| Fine-tuned Φ-WAM checkpoints | Not bundled in Git; supply a local checkpoint path |
+The example assumes Linux, an NVIDIA GPU, CUDA, and Conda. Commands are run from the repository
+root. The downloadable VLA initialization and Stage-2 latent-action model are upstream pretrained
+assets, not a fine-tuned Φ-WAM policy. A Φ-WAM checkpoint must be trained as below or obtained
+separately; no fine-tuned policy weights are bundled in this repository.
 
-## Installation
-
-The tested stack uses Linux, Python 3.10, PyTorch 2.2, and an NVIDIA CUDA GPU.
+### 1. Set up the environment
 
 ```bash
 git clone https://github.com/xieshuaiyang02/Phi-WAM.git
@@ -63,137 +48,140 @@ cd Phi-WAM
 conda create -n phi-wam python=3.10 -y
 conda activate phi-wam
 
-# Select the PyTorch wheel appropriate for the host CUDA driver if this command is unsuitable.
+# Install a PyTorch build compatible with your CUDA driver.
 pip install torch==2.2.0 torchvision==0.17.0
 pip install -e .
 pip install -r experiments/robot/libero/libero_requirements.txt
 
-# Recommended for full-precision GPU training.
+# FlashAttention is recommended when supported by the CUDA toolkit and GPU.
 pip install packaging ninja
-pip install "flash-attn==2.5.5" --no-build-isolation
-```
+pip install 'flash-attn==2.5.5' --no-build-isolation
 
-Install the official LIBERO simulator separately:
-
-```bash
 git clone https://github.com/Lifelong-Robot-Learning/LIBERO.git third_party/LIBERO
 pip install -e third_party/LIBERO
+
+# The first import prompts for the LIBERO paths if they are not configured yet.
+MUJOCO_GL=egl PYOPENGL_PLATFORM=egl \
+  python -c 'from libero.libero import benchmark; print("LIBERO ready")'
 ```
 
-Follow LIBERO's setup prompt to configure its benchmark, BDDL, initialization-state, and asset
-directories. These simulator assets are not copied into this repository.
+Follow the [LIBERO setup instructions](https://github.com/Lifelong-Robot-Learning/LIBERO) to
+configure its assets, BDDL files, and initialization states. Verify that the simulator assets are
+available before evaluation. LIBERO-Plus is a separate benchmark installation; use the appropriate
+`libero` package for the benchmark being evaluated. Headless EGL rendering also requires a working
+system EGL loader and graphics driver; for example, on Ubuntu the `libegl1` and `libgl1` packages
+provide the loader libraries.
 
-## Model Assets
+### 2. Download model assets and demonstrations
 
-Prepare the following assets before training or evaluation:
-
-| Asset | Source | Used for |
-| --- | --- | --- |
-| UniVLA 7B checkpoint | [`qwbu/univla-7b`](https://huggingface.co/qwbu/univla-7b) | VLM initialization |
-| Stage-2 latent-action checkpoint (`lam-stage-2.ckpt`) | [`qwbu/univla-latent-action-model`](https://huggingface.co/qwbu/univla-latent-action-model) | Teacher transition tokens and frozen latent world model |
-| DINOv2 ViT-B/14-reg | [`facebookresearch/dinov2`](https://github.com/facebookresearch/dinov2) | Frozen spatial features |
-| LIBERO RLDS data | [`openvla/modified_libero_rlds`](https://huggingface.co/datasets/openvla/modified_libero_rlds/tree/main/libero_10_no_noops) | `libero_10_no_noops` demonstrations |
-| LIBERO simulator assets | [official LIBERO repository](https://github.com/Lifelong-Robot-Learning/LIBERO) | Closed-loop evaluation |
-
-One convenient local layout is:
-
-```text
-assets-local/
-├── univla-7b/
-├── univla-latent-action-model/
-│   └── lam-stage-2.ckpt
-└── modified_libero_rlds/
-    └── libero_10_no_noops/
-        └── 1.0.0/
-```
-
-DINOv2 is downloaded through `torch.hub` by default. For an offline installation, clone DINOv2
-locally, place its pretrained checkpoint in the configured Torch Hub cache, and set:
+The following commands use the `huggingface-cli` installed with this project's pinned
+`huggingface_hub` version. They download the public VLA initialization, Stage-2 latent-action
+checkpoint, and LIBERO Long RLDS demonstrations:
 
 ```bash
-export PHIWAM_DINOV2_REPO=/path/to/dinov2
-export TORCH_HOME=/path/to/torch-cache
+export PHIWAM_ASSETS="$PWD/assets-local"
+export TORCH_HOME="$PHIWAM_ASSETS/torch"
+mkdir -p "$PHIWAM_ASSETS"
+
+huggingface-cli download qwbu/univla-7b \
+  --local-dir "$PHIWAM_ASSETS/vla-base"
+huggingface-cli download qwbu/univla-latent-action-model lam-stage-2.ckpt \
+  --local-dir "$PHIWAM_ASSETS/lam"
+huggingface-cli download openvla/modified_libero_rlds \
+  --repo-type dataset --include 'libero_10_no_noops/**' \
+  --local-dir "$PHIWAM_ASSETS/modified_libero_rlds"
+
+# Cache the DINOv2 ViT-B/14-reg encoder and its pretrained weights.
+python -c 'import torch; torch.hub.load("facebookresearch/dinov2", "dinov2_vitb14_reg", pretrained=True, trust_repo=True)'
 ```
 
-Stage-1 latent-action pretraining additionally uses T5-base. Set `PHIWAM_T5_PATH` to a local
-T5-base directory in an offline environment; downstream LIBERO fine-tuning with the supplied
-Stage-2 checkpoint does not retrain T5.
+The base VLA is about 15 GB, the Stage-2 checkpoint about 2.8 GB, and the Long RLDS data about
+3.7 GB; allow additional space for DINOv2, caches, and training checkpoints. Access to model
+assets may require accepting upstream license terms and signing in with `huggingface-cli login`.
+For offline use, set `PHIWAM_DINOV2_REPO` to a local DINOv2 checkout and `TORCH_HOME` to its
+prepopulated weight cache. Stage-1 latent-action pretraining additionally needs T5-base; use
+`PHIWAM_T5_PATH` to select a local copy if needed.
 
-## LIBERO Long
-
-### Data and action semantics
-
-The example uses `libero_10_no_noops`. Each training sample contains current RGB observation(s),
-language, optional 9-D proprioception, and a 12×7 relative end-effector action chunk. The action
-normalization statistics are computed per dataset and saved with the policy checkpoint. Evaluation
-must use the matching `libero_10_no_noops` statistics and the action decoder from the same training
-step.
-
-### Training
-
-Set paths explicitly; no server-specific path is embedded in the code.
+### 3. Train Φ-WAM on LIBERO Long
 
 ```bash
-export VLA_CHECKPOINT=/path/to/univla-7b
-export LAM_CHECKPOINT=/path/to/lam-stage-2.ckpt
-export RLDS_ROOT=/path/to/modified_libero_rlds
-export RUN_ROOT=/path/to/output-runs
+export VLA_CHECKPOINT="$PHIWAM_ASSETS/vla-base"
+export LAM_CHECKPOINT="$PHIWAM_ASSETS/lam/lam-stage-2.ckpt"
+export RLDS_ROOT="$PHIWAM_ASSETS/modified_libero_rlds"
+export RUN_ROOT="$PWD/runs/libero"
 
-# NUM_GPUS defaults to 1. Override it for torchrun-based multi-GPU training.
-NUM_GPUS=4 bash scripts/train_libero_long.sh
-```
-
-The script uses the teacher-conditioned future-consistency calibration in Eq. (5). It defaults to
-LoRA rank 32, learning rate `3.5e-4`, per-device batch size 8, gradient
-accumulation 2, a 12-step action horizon, primary+wrist images, 9-D proprioception, and calibration
-loss weight `0.02`. All values can be overridden with environment variables documented at the top
-of the script. A one-step installation smoke test is:
-
-```bash
-NUM_GPUS=1 MAX_STEPS=1 SAVE_STEPS=1 WANDB_MODE=disabled \
+# Example: four GPUs, 10,000 optimizer updates, and a checkpoint at 10,000.
+CUDA_VISIBLE_DEVICES=0,1,2,3 NUM_GPUS=4 \
+  MAX_STEPS=10000 SAVE_STEPS=10000 \
   bash scripts/train_libero_long.sh
 ```
 
-Each saved step produces a merged Hugging Face policy directory and an
-`action_decoder-<step>.pt`. Always evaluate a decoder and policy from the same step.
+The launcher uses `libero_10_no_noops`, LoRA rank 32, a learning rate of `3.5e-4`, per-GPU batch
+size 8, gradient accumulation 2, and the teacher-conditioned gate-calibration objective. With four
+GPUs, its effective batch size is `4 × 8 × 2 = 64`. `MAX_STEPS` counts optimizer updates, not
+epochs. Change `NUM_GPUS`, `PER_DEVICE_BATCH_SIZE`, `GRAD_ACCUMULATION_STEPS`, `MAX_STEPS`, or
+`SAVE_STEPS` to suit the available resources; the example is not a claim that every reported
+experiment used these exact settings.
 
-### Evaluation
+For an installation smoke test, set `NUM_GPUS=1 MAX_STEPS=1 SAVE_STEPS=1 WANDB_MODE=disabled`.
+This still loads the real model and dataset and requires sufficient GPU memory. The default W&B
+mode is offline.
 
-The official LIBERO protocol evaluates all 10 Long tasks for 50 episodes each. The evaluator
-predicts 12 actions per chunk and replans after 6 executed actions by default.
+At a save step, training writes two matching artifacts:
+
+```text
+$RUN_ROOT/
+├── <run-name>/action_decoder-10000.pt
+└── <run-name>--10000_chkpt/     # merged VLA, processor and dataset statistics
+```
+
+The run name and full output paths are printed during training. Select the decoder and merged
+policy from the **same step**; both are required for evaluation.
+
+### 4. Evaluate LIBERO Long
 
 ```bash
-export POLICY_CHECKPOINT=/path/to/merged-policy-checkpoint
-export ACTION_DECODER=/path/to/action_decoder-10000.pt
-export LAM_CHECKPOINT=/path/to/lam-stage-2.ckpt
+export POLICY_CHECKPOINT="$RUN_ROOT/<run-name>--10000_chkpt"
+export ACTION_DECODER="$RUN_ROOT/<run-name>/action_decoder-10000.pt"
 
+# Replace <run-name> above with the name printed by training.
 CUDA_VISIBLE_DEVICES=0 bash scripts/eval_libero_long.sh
 ```
 
-For a quick functional check, set `NUM_TRIALS=1`. This is not a reportable benchmark result.
+The default evaluates all ten Long tasks with 50 episodes per task. The policy predicts 12 actions
+and executes 6 before replanning; set `EXEC_HORIZON` to change this evaluation setting. Logs are
+written to `experiments/eval_logs/`, and the latest frame is overwritten at
+`rollouts/live_libero_long.jpg`. `NUM_TRIALS=1` is useful for a smoke test but is not a comparable
+benchmark result. The launcher defaults to EGL rendering on headless systems.
+
+To select another supported suite, configure `DATASET_NAME` for training and `TASK_SUITE_NAME` and
+`UNNORM_KEY` for evaluation. For LIBERO-Plus Long, install the LIBERO-Plus benchmark and assets,
+select `TASK_SUITE_NAME=libero_plus_10`, and use the normalization key matching the Long training
+checkpoint. The evaluator's optional LIBERO-Plus classification and results flags can be passed
+after the launcher name. Do not mix normalization statistics or action-decoder checkpoints from
+different training runs.
 
 ## Results
 
-Success rates (%) reported in the latest paper use 50 evaluation episodes per task. Φ-WAM is
-reported over three random seeds.
+The following Φ-WAM success rates (%) are from the paper. Each LIBERO suite contains ten tasks,
+with 50 episodes per task; values are mean ± standard error across three random seeds.
 
-| Model | Spatial | Object | Goal | Long | Average |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| UniVLA | 96.5 | 96.8 | 95.6 | 92.0 | 95.2 |
-| π0.5 | 98.8 | 98.2 | 98.0 | 92.4 | 96.9 |
-| X-VLA | 98.2 | 98.6 | 97.8 | 97.6 | 98.1 |
-| **Φ-WAM** | **99.2±0.3** | **99.0±0.5** | **98.8±0.2** | **97.0±0.2** | **98.5±0.2** |
+| LIBERO Spatial | LIBERO Object | LIBERO Goal | LIBERO Long | Average |
+| ---: | ---: | ---: | ---: | ---: |
+| 99.2±0.3 | 99.0±0.5 | 98.8±0.2 | 97.0±0.2 | 98.5±0.2 |
+
+The paper reports **55.0%** zero-shot success on LIBERO-Plus Long and **75.6%** average success
+across the three real-world tasks. Refer to the paper for protocols, comparisons, and ablations.
 
 ## Repository Layout
 
 | Path | Purpose |
 | --- | --- |
-| `latent_action_model/` | Two-stage transition learning and frozen latent world model |
-| `prismatic/` | VLA backbone, RLDS pipeline, evidence gate, and action decoder |
-| `vla-scripts/finetune_libero_lam_teacher_gate.py` | LIBERO Long fine-tuning with teacher-conditioned gate calibration |
-| `experiments/robot/libero/run_libero_dual.py` | Closed-loop LIBERO evaluator |
-| `scripts/train_libero_long.sh` | Path-safe training launcher |
-| `scripts/eval_libero_long.sh` | Path-safe official evaluation launcher |
+| `latent_action_model/` | Transition learning and frozen latent world model |
+| `prismatic/` | VLA backbone, RLDS loading, evidence gate, and action decoder |
+| `vla-scripts/finetune_libero_lam_teacher_gate.py` | Policy fine-tuning with teacher-conditioned gate calibration |
+| `experiments/robot/libero/run_libero_dual.py` | LIBERO and LIBERO-Plus rollout evaluator |
+| `scripts/` | Training and evaluation launchers |
 
 ## Citation
 
@@ -208,14 +196,13 @@ reported over three random seeds.
 
 ## Acknowledgements
 
-This repository builds on [UniVLA](https://github.com/OpenDriveLab/UniVLA),
-[OpenVLA](https://github.com/openvla/openvla),
-[DINOv2](https://github.com/facebookresearch/dinov2), and the
-[LIBERO](https://github.com/Lifelong-Robot-Learning/LIBERO) benchmark. We thank the authors for
-releasing their code, models, and data. Please cite the corresponding projects when using this
-repository.
+We thank [UniVLA](https://github.com/OpenDriveLab/UniVLA) for the pretrained VLA and Stage-2
+latent-action model, [OpenVLA](https://github.com/openvla/openvla),
+[DINOv2](https://github.com/facebookresearch/dinov2), and
+[LIBERO](https://github.com/Lifelong-Robot-Learning/LIBERO) for their publicly released work. Please
+also follow the original licenses and citation requirements for these assets.
 
 ## License
 
-This repository is released under the [Apache License 2.0](LICENSE). Third-party code, checkpoints,
-datasets, and simulator assets remain subject to their original licenses and terms.
+The repository is released under the [Apache License 2.0](LICENSE). Third-party code, checkpoints,
+datasets, and simulator assets remain subject to their own licenses and terms.

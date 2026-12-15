@@ -153,6 +153,8 @@ dmypy.json
 cache/
 data/
 resources/
+assets-local/
+third_party/LIBERO/
 runs/
 adapter-tmp/
 rollouts/
