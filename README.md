@@ -30,11 +30,6 @@ The released LIBERO Long checkpoint uses primary and wrist images with 9-D propr
 not the checkpoint used for the paper's zero-shot LIBERO-Plus Long evaluation; please follow the
 paper's protocol to reproduce that experiment.
 
-**Reproducibility note:** The current code selects control-irrelevant codebook index 0 rather than
-a zero vector. Its Stage-2 initialization and freezing also differ from the paper's description;
-the provenance of the distributed Stage-2 checkpoint has not been independently verified. The
-released dual-view policy does not use the paper's single-view LIBERO-Plus evaluation setting.
-
 ## Quick Start: LIBERO Long
 
 Run the following commands from the repository root on Linux with an NVIDIA GPU, CUDA, and Conda.
