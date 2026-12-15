@@ -1,5 +1,6 @@
 """Utils for evaluating the OpenVLA policy."""
 
+import importlib.util
 import json
 import os
 import time
@@ -31,8 +32,12 @@ OPENVLA_V01_SYSTEM_PROMPT = (
 def get_vla(cfg):
     """Loads and returns a VLA model from checkpoint."""
     # Load VLA checkpoint.
+    attn_implementation = "flash_attention_2"
+    if importlib.util.find_spec("flash_attn") is None:
+        attn_implementation = "sdpa"
+        print("[WARN] flash_attn is not installed; falling back to PyTorch SDPA.")
     print("[*] Instantiating Pretrained VLA model")
-    print("[*] Loading in BF16 with Flash-Attention Enabled")
+    print(f"[*] Loading in BF16 with attention implementation: {attn_implementation}")
 
     # Register OpenVLA model to HF Auto Classes (not needed if the model is on HF Hub)
     AutoConfig.register("openvla", OpenVLAConfig)
@@ -42,7 +47,7 @@ def get_vla(cfg):
 
     vla = AutoModelForVision2Seq.from_pretrained(
         cfg.pretrained_checkpoint,
-        attn_implementation="flash_attention_2",
+        attn_implementation=attn_implementation,
         torch_dtype=torch.bfloat16,
         load_in_8bit=cfg.load_in_8bit,
         load_in_4bit=cfg.load_in_4bit,
@@ -157,11 +162,17 @@ def _sample_token(logits, temperature=0.75, top_p=0.9):
     return torch.multinomial(torch.softmax(logits, dim=-1), num_samples=1)
 
 
-def _predict_multi_image_latent_action(vla, processor, prompt, images):
-    """Generate UniVLA latent actions from independent per-camera visual token streams."""
+def _predict_multi_image_latent_action(
+    vla,
+    processor,
+    prompt,
+    images,
+    forced_latent_indices=None,
+):
+    """Generate or teacher-force Phi-WAM latent actions for multi-camera inputs."""
     base_vla = _get_base_vla(vla)
-    camera_names = tuple(vla._univla_camera_names)
-    num_cameras = int(vla._univla_num_cameras)
+    camera_names = tuple(vla._phiwam_camera_names)
+    num_cameras = int(vla._phiwam_num_cameras)
     if len(camera_names) != num_cameras:
         raise ValueError(
             f"Checkpoint expects {num_cameras} cameras but declares camera_names={camera_names}."
@@ -178,7 +189,7 @@ def _predict_multi_image_latent_action(vla, processor, prompt, images):
     )
     projected = base_vla.projector(patch_features)
     projected = projected.reshape(bsz, views, projected.shape[1], projected.shape[2])
-    camera_embedding = vla._univla_camera_embedding.to(
+    camera_embedding = vla._phiwam_camera_embedding.to(
         device=projected.device, dtype=projected.dtype
     )
     projected = (projected + camera_embedding).flatten(1, 2)
@@ -204,6 +215,24 @@ def _predict_multi_image_latent_action(vla, processor, prompt, images):
         [attention_mask[:, :1], visual_attention_mask, attention_mask[:, 1:]], dim=1
     )
 
+    forced_token_ids = None
+    if forced_latent_indices is not None:
+        forced_latent_indices = torch.as_tensor(
+            forced_latent_indices,
+            device=vla.device,
+            dtype=input_ids.dtype,
+        )
+        if forced_latent_indices.ndim == 1:
+            forced_latent_indices = forced_latent_indices.unsqueeze(0)
+        if tuple(forced_latent_indices.shape) != (bsz, 4):
+            raise ValueError(
+                "Teacher-forced latent specification must have shape "
+                f"[B, 4], got {tuple(forced_latent_indices.shape)}."
+            )
+        if torch.any((forced_latent_indices < 0) | (forced_latent_indices >= 32)):
+            raise ValueError("Teacher-forced latent indices must be in [0, 31].")
+        forced_token_ids = forced_latent_indices + 32001
+
     with torch.inference_mode():
         output = base_vla.language_model(
             input_ids=None,
@@ -220,8 +249,11 @@ def _predict_multi_image_latent_action(vla, processor, prompt, images):
         generated_tokens = []
         latent_action_tokens = []
 
-        for _ in range(4):
-            next_token = _sample_token(next_logits)
+        for token_index in range(4):
+            if forced_token_ids is None:
+                next_token = _sample_token(next_logits)
+            else:
+                next_token = forced_token_ids[:, token_index : token_index + 1]
             generated_tokens.append(next_token)
             generation_attention_mask = torch.cat(
                 [
@@ -299,7 +331,17 @@ def get_vla_action(vla, processor, base_vla_name, obs, task_label, unnorm_key, c
     return action
 
 
-def get_vla_latent_action(vla, processor, base_vla_name, obs, task_label, unnorm_key, center_crop=False, hist_action=''):
+def get_vla_latent_action(
+    vla,
+    processor,
+    base_vla_name,
+    obs,
+    task_label,
+    unnorm_key,
+    center_crop=False,
+    hist_action='',
+    forced_latent_indices=None,
+):
     """Generates an action with the VLA policy."""
     # Build VLA prompt
     if "openvla-v01" in base_vla_name:  # OpenVLA v0.1
@@ -312,14 +354,25 @@ def get_vla_latent_action(vla, processor, base_vla_name, obs, task_label, unnorm
     if len(hist_action) > 0:
         prompt = f"In: What action should the robot take to {task_label.lower()}? History action {hist_action}\nOut:"
 
-    if getattr(vla, "_univla_multi_image", False):
+    if getattr(vla, "_phiwam_multi_image", False):
         if "images" not in obs:
-            raise ValueError("Multi-image UniVLA checkpoint requires `obs['images']`.")
+            raise ValueError("Multi-image Phi-WAM checkpoint requires `obs['images']`.")
         images = {
             camera_name: _prepare_vla_image(obs["images"][camera_name], center_crop=center_crop)
-            for camera_name in vla._univla_camera_names
+            for camera_name in vla._phiwam_camera_names
         }
-        return _predict_multi_image_latent_action(vla, processor, prompt, images)
+        return _predict_multi_image_latent_action(
+            vla,
+            processor,
+            prompt,
+            images,
+            forced_latent_indices=forced_latent_indices,
+        )
+
+    if forced_latent_indices is not None:
+        raise ValueError(
+            "Teacher-forced latent specifications currently require a multi-image Phi-WAM checkpoint."
+        )
 
     # Process inputs.
     image = _prepare_vla_image(obs["full_image"], center_crop=center_crop)

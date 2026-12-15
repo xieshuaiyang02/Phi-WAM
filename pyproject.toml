@@ -3,11 +3,11 @@ requires = ["setuptools"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "univla"
+name = "phi-wam"
 authors = [
-    {name = "Qingwen Bu", email="qwbu01@sjtu.edu.cn"},
+    {name = "Phi-WAM Authors"},
 ]
-description = "UniVLA: Learning to Act Anywhere with Task-centric Latent Actions"
+description = "Phi-WAM: A Latent World Action Model Conditioned on Control-Relevant Transitions for Vision-Language Manipulation"
 version = "1.0.0"
 readme = "README.md"
 requires-python = ">=3.8"
@@ -18,7 +18,7 @@ classifiers = [
     "Intended Audience :: Developers",
     "Intended Audience :: Education",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
+    "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.8",
@@ -82,7 +82,7 @@ sagemaker = [
 ]
 
 [project.urls]
-homepage = "https://opendrivelab.com/UniVLA/"
+homepage = "https://github.com/xieshuaiyang02/Phi-WAM"
 
 
 [tool.setuptools.packages.find]

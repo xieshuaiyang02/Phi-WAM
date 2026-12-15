@@ -101,7 +101,7 @@ class GenerateConfig:
     local_log_dir: str = "./experiments/eval_logs"   # Local directory for eval logs
     libero_plus_task_classification_path: Optional[str] = None
     libero_plus_results_csv_path: Optional[str] = None
-    libero_plus_leaderboard_model_name: str = "UniVLA"
+    libero_plus_leaderboard_model_name: str = "Phi-WAM"
     use_wandb: bool = False                          # Whether to also log results in Weights & Biases
     wandb_project: str = "YOUR_WANDB_PROJECT"        # Name of W&B project to log to (use default!)
     wandb_entity: str = "YOUR_WANDB_ENTITY"          # Name of entity to log under
@@ -806,7 +806,7 @@ def load_action_decoder_and_future_prompt(cfg, model, device):
 
     action_decoder.eval().to(device)
     multi_image = bool(checkpoint.get("multi_image", False)) if isinstance(checkpoint, dict) else False
-    model._univla_multi_image = multi_image
+    model._phiwam_multi_image = multi_image
     if multi_image:
         camera_names = tuple(checkpoint.get("camera_names", ("primary", "wrist")))
         num_cameras = int(checkpoint.get("num_cameras", len(camera_names)))
@@ -828,10 +828,10 @@ def load_action_decoder_and_future_prompt(cfg, model, device):
             raise ValueError(
                 f"Checkpoint LAM camera `{lam_camera_name}` is not in camera_names={camera_names}."
             )
-        model._univla_camera_names = camera_names
-        model._univla_num_cameras = num_cameras
-        model._univla_camera_embedding = camera_embedding.to(device)
-        model._univla_lam_camera_name = lam_camera_name
+        model._phiwam_camera_names = camera_names
+        model._phiwam_num_cameras = num_cameras
+        model._phiwam_camera_embedding = camera_embedding.to(device)
+        model._phiwam_lam_camera_name = lam_camera_name
         print(f"[*] Enabled independent visual tokens for cameras: {camera_names}")
     return action_decoder, future_prompt_projector, future_prompt_norm, future_prompt_num_tokens
 
@@ -1112,9 +1112,9 @@ def eval_libero(cfg: GenerateConfig) -> None:
                     
                     if len(action_queue) == 0:
                         # Get preprocessed image
-                        if getattr(model, "_univla_multi_image", False):
-                            images = get_libero_images(obs, resize_size, model._univla_camera_names)
-                            img = images[model._univla_lam_camera_name]
+                        if getattr(model, "_phiwam_multi_image", False):
+                            images = get_libero_images(obs, resize_size, model._phiwam_camera_names)
+                            img = images[model._phiwam_lam_camera_name]
                         else:
                             images = None
                             img = get_libero_image(obs, resize_size)
@@ -1127,7 +1127,7 @@ def eval_libero(cfg: GenerateConfig) -> None:
                         )
 
                         # Prepare observations dict
-                        # Note: UniVLA does not take proprio state as input
+
                         observation = {
                             "full_image": img,
                             "state": np.concatenate(

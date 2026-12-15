@@ -177,6 +177,12 @@ class PaddedCollatorForActionPrediction_LIBERO:
         actions = [torch.from_numpy(np.array(instance["actions"], copy=True)) for instance in instances]
         actions = torch.stack(actions, dim=0)
 
+        if "proprio" in instances[0]:
+            proprio = [torch.from_numpy(np.array(instance["proprio"], copy=True)) for instance in instances]
+            proprio = torch.stack(proprio, dim=0)
+        else:
+            proprio = None
+
         # Get latent action indexes
         latent_action_idx = [instance["latent_action_idx"] for instance in instances]
         latent_action_idx = torch.stack(latent_action_idx, dim=0)
@@ -216,6 +222,8 @@ class PaddedCollatorForActionPrediction_LIBERO:
             output["future_dino_patches"] = future_dino_patches
         if future_dino_targets is not None:
             output["future_dino_targets"] = future_dino_targets
+        if proprio is not None:
+            output["proprio"] = proprio
         if dataset_names is not None:
             output["dataset_names"] = dataset_names
         return output

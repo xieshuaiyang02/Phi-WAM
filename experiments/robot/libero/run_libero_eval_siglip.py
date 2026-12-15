@@ -832,7 +832,7 @@ def load_action_decoder_and_future_prompt(cfg, model, device):
 
     action_decoder.eval().to(device)
     multi_image = bool(checkpoint.get("multi_image", False)) if isinstance(checkpoint, dict) else False
-    model._univla_multi_image = multi_image
+    model._phiwam_multi_image = multi_image
     if multi_image:
         camera_names = tuple(checkpoint.get("camera_names", ("primary", "wrist")))
         num_cameras = int(checkpoint.get("num_cameras", len(camera_names)))
@@ -854,10 +854,10 @@ def load_action_decoder_and_future_prompt(cfg, model, device):
             raise ValueError(
                 f"Checkpoint LAM camera `{lam_camera_name}` is not in camera_names={camera_names}."
             )
-        model._univla_camera_names = camera_names
-        model._univla_num_cameras = num_cameras
-        model._univla_camera_embedding = camera_embedding.to(device)
-        model._univla_lam_camera_name = lam_camera_name
+        model._phiwam_camera_names = camera_names
+        model._phiwam_num_cameras = num_cameras
+        model._phiwam_camera_embedding = camera_embedding.to(device)
+        model._phiwam_lam_camera_name = lam_camera_name
         print(f"[*] Enabled independent visual tokens for cameras: {camera_names}")
     print(
         "[*] Loaded action decoder: "
@@ -1170,9 +1170,9 @@ def eval_libero(cfg: GenerateConfig) -> None:
                     
                     if len(action_queue) == 0:
                         # Get preprocessed image
-                        if getattr(model, "_univla_multi_image", False):
-                            images = get_libero_images(obs, resize_size, model._univla_camera_names)
-                            img = images[model._univla_lam_camera_name]
+                        if getattr(model, "_phiwam_multi_image", False):
+                            images = get_libero_images(obs, resize_size, model._phiwam_camera_names)
+                            img = images[model._phiwam_lam_camera_name]
                         else:
                             images = None
                             img = get_libero_image(obs, resize_size)
@@ -1185,7 +1185,7 @@ def eval_libero(cfg: GenerateConfig) -> None:
                         )
 
                         # Prepare observations dict
-                        # Note: UniVLA does not take proprio state as input
+
                         observation = {
                             "full_image": img,
                             "state": np.concatenate(

@@ -67,9 +67,11 @@ class ActionDecoder(torch.nn.Module):
         visual_dim = 4096,
         use_future_gate: bool = True,
         future_gate_init_bias: float = -1.0,
+        proprio_dim: Optional[int] = None,
     ):
         super().__init__()
         self.use_future_gate = use_future_gate
+        self.proprio_dim = proprio_dim
         self.current_visual_type = nn.Parameter(torch.zeros(1, 1, visual_dim))
         self.future_visual_type = nn.Parameter(torch.zeros(1, 1, visual_dim))
         nn.init.normal_(self.current_visual_type, std=0.02)
@@ -96,12 +98,30 @@ class ActionDecoder(torch.nn.Module):
             self.future_gate = None
         self.fusion_norm = nn.LayerNorm(hidden_dim)
 
+        if self.proprio_dim is not None:
+            self.proprio_proj = nn.Sequential(
+                nn.Linear(self.proprio_dim, hidden_dim),
+                nn.GELU(),
+                nn.Linear(hidden_dim, hidden_dim),
+            )
+            projection_input_dim = hidden_dim * 2
+        else:
+            self.proprio_proj = None
+            projection_input_dim = hidden_dim
+
         self.proj = nn.Sequential(
-                                nn.Linear(hidden_dim, 7 * window_size),
+                                nn.Linear(projection_input_dim, 7 * window_size),
                                 nn.Tanh(),
                     )
 
-    def forward(self, latent_action_tokens, current_visual_embed, future_visual_embed=None, return_info=False):
+    def forward(
+        self,
+        latent_action_tokens,
+        current_visual_embed,
+        future_visual_embed=None,
+        proprio=None,
+        return_info=False,
+    ):
         decoder_info = {}
         current_visual_embed = current_visual_embed + self.current_visual_type.to(
             device=current_visual_embed.device,
@@ -128,6 +148,18 @@ class ActionDecoder(torch.nn.Module):
         latent_action_tokens = latent_action_tokens[:, -4:]
         action_token = self.latent_action_pool(latent_action_tokens, init_embed = visual_embed)
 
+        if self.proprio_proj is not None:
+            if proprio is None:
+                raise ValueError("This action decoder requires proprio input, but none was provided.")
+            if proprio.ndim != 2 or proprio.shape[-1] != self.proprio_dim:
+                raise ValueError(
+                    f"Expected proprio shape [B, {self.proprio_dim}], got {tuple(proprio.shape)}."
+                )
+            proprio_embed = self.proprio_proj(
+                proprio.to(device=action_token.device, dtype=action_token.dtype)
+            )
+            action_token = torch.cat([action_token, proprio_embed], dim=-1)
+
         action = self.proj(action_token)
 
         if return_info:
@@ -153,6 +185,8 @@ class Wrapped_Model(torch.nn.Module):
         future_gate_init_bias: float = -1.0,
         num_cameras: int = 1,
         multi_image: bool = False,
+        use_proprio: bool = True,
+        proprio_dim: int = 9,
     ):
         super().__init__()
         self.vla = vla
@@ -167,6 +201,8 @@ class Wrapped_Model(torch.nn.Module):
         self.future_gate_tau = future_gate_tau
         self.num_cameras = int(num_cameras) if multi_image else 1
         self.multi_image = bool(multi_image and self.num_cameras > 1)
+        self.use_proprio = bool(use_proprio)
+        self.proprio_dim = int(proprio_dim)
         self.future_prompt_num_tokens = (
             future_prompt_num_tokens
             if future_prompt_num_tokens is not None
@@ -183,6 +219,7 @@ class Wrapped_Model(torch.nn.Module):
             visual_dim=hidden_dim,
             use_future_gate=use_future_gate,
             future_gate_init_bias=future_gate_init_bias,
+            proprio_dim=self.proprio_dim if self.use_proprio else None,
         )
         if self.use_future_prompt:
             self.future_prompt_projector = nn.Sequential(
@@ -438,6 +475,7 @@ class Wrapped_Model(torch.nn.Module):
             latent_action_tokens,
             visual_embed,
             future_visual_embed,
+            proprio=batch.get("proprio") if self.use_proprio else None,
             return_info=True,
         )
         pred_action = pred_action.reshape(-1, self.window_size, 7)
@@ -476,11 +514,11 @@ class Wrapped_Model(torch.nn.Module):
 @dataclass
 class FinetuneConfig:
     # fmt: off
-    vla_path: str = "openvla/openvla-7b"                            # Local checkpoint path or Hugging Face model ID
+    vla_path: str = "qwbu/univla-7b"                                # Local checkpoint path or Hugging Face model ID
     lam_path: str = "latent_action_model/logs/task_centric_lam_stage2/epoch=0-step=200000.ckpt"
     # Directory Paths
     data_root_dir: Path = Path("data/modified_libero_rlds")         # Path to Open-X dataset directory
-    dataset_name: str = "libero_spatial_no_noops"                   # Name of fine-tuning dataset (e.g., `droid_wipe`)
+    dataset_name: str = "libero_10_no_noops"                        # Standard LIBERO Long demonstrations
     run_root_dir: Path = Path("runs")                               # Path to directory to store logs & checkpoints
     adapter_tmp_dir: Path = Path("adapter-tmp")                     # Temporary directory for LoRA weights before fusing
     action_decoder_path: str = ""                                   # Optional low-level policy checkpoint to resume from
@@ -509,6 +547,8 @@ class FinetuneConfig:
     multi_image: bool = True                                        # Independent visual-token stream per camera
     camera_names: str = "primary,wrist"                             # RLDS image suffixes, in stable token order
     lam_camera_name: str = "primary"                                # The pretrained LAM remains single-view
+    use_proprio: bool = True                                        # Condition low-level action decoder on robot state
+    proprio_dim: int = 9                                            # EEF xyz/rpy (6) + OXE pad (1) + gripper qpos (2)
     use_future_prompt: bool = True
     future_prompt_num_tokens: Optional[int] = None
     future_prompt_dropout_prob: float = 0.1
@@ -529,8 +569,8 @@ class FinetuneConfig:
                                                                     #   => CAUTION: Reduces memory but hurts performance
 
     # Tracking Parameters
-    wandb_project: str = "fientune-LIBERO"                          # Name of W&B project to log to (use default!)
-    wandb_entity: str = "opendrivelab"                              # Name of entity to log under
+    wandb_project: str = "finetune-LIBERO"                          # Name of W&B project
+    wandb_entity: Optional[str] = None                               # W&B entity; defaults to the current account
     wandb_mode: str = "offline"                                      # "offline", "online", or "disabled"
     run_id_note: Optional[str] = None                               # Extra note for logging, Weights & Biases
     run_id_override: Optional[str] = None                           # Optional exact run directory name
@@ -576,6 +616,8 @@ def finetune(cfg: FinetuneConfig) -> None:
         exp_id += "--image_aug"
     if cfg.multi_image:
         exp_id += "+multi-image-" + "-".join(camera_names)
+    if cfg.use_proprio:
+        exp_id += f"+proprio{cfg.proprio_dim}"
 
     exp_id += f'=w-LowLevelDecoder-ws-{cfg.window_size}'
     if cfg.use_future_prompt:
@@ -657,6 +699,8 @@ def finetune(cfg: FinetuneConfig) -> None:
         future_gate_init_bias=cfg.future_gate_init_bias,
         num_cameras=len(camera_names),
         multi_image=cfg.multi_image,
+        use_proprio=cfg.use_proprio,
+        proprio_dim=cfg.proprio_dim,
     ).to(device_id)
 
     if cfg.action_decoder_path != "":
@@ -666,6 +710,28 @@ def finetune(cfg: FinetuneConfig) -> None:
             if isinstance(decoder_checkpoint, dict) and "action_decoder" in decoder_checkpoint
             else decoder_checkpoint
         )
+        checkpoint_use_proprio = bool(
+            decoder_checkpoint.get("use_proprio", False)
+            if isinstance(decoder_checkpoint, dict)
+            else False
+        ) or any(key.startswith("proprio_proj.") for key in decoder_state)
+        if checkpoint_use_proprio != cfg.use_proprio:
+            raise ValueError(
+                "Action decoder proprio configuration mismatch: "
+                f"checkpoint use_proprio={checkpoint_use_proprio}, requested use_proprio={cfg.use_proprio}. "
+                "Use a matching decoder checkpoint, or omit --action_decoder_path to start a new decoder."
+            )
+        if checkpoint_use_proprio:
+            checkpoint_proprio_dim = int(
+                decoder_checkpoint.get(
+                    "proprio_dim",
+                    decoder_state["proprio_proj.0.weight"].shape[1],
+                )
+            )
+            if checkpoint_proprio_dim != cfg.proprio_dim:
+                raise ValueError(
+                    f"Checkpoint proprio_dim={checkpoint_proprio_dim}, requested proprio_dim={cfg.proprio_dim}."
+                )
         wrapped_model.action_decoder.load_state_dict(decoder_state, strict=True)
 
         if isinstance(decoder_checkpoint, dict):
@@ -708,7 +774,11 @@ def finetune(cfg: FinetuneConfig) -> None:
     # Create Optimizer =>> note that we default to a simple constant learning rate!
     trainable_params = [param for param in wrapped_model.parameters() if param.requires_grad]
     optimizer = AdamW(trainable_params, lr=cfg.learning_rate, weight_decay=1e-3)
-    scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size = int(cfg.max_steps * 0.8), gamma=0.1)
+    scheduler = torch.optim.lr_scheduler.StepLR(
+        optimizer,
+        step_size=max(1, int(cfg.max_steps * 0.8)),
+        gamma=0.1,
+    )
     if cfg.resume_step > 0:
         lr_scale = scheduler.gamma ** (cfg.resume_step // scheduler.step_size)
         for param_group in optimizer.param_groups:
@@ -749,6 +819,8 @@ def finetune(cfg: FinetuneConfig) -> None:
         camera_names=camera_names,
         lam_camera_name=cfg.lam_camera_name,
         multi_image=cfg.multi_image,
+        use_proprio=cfg.use_proprio,
+        proprio_dim=cfg.proprio_dim,
     )
     
 
@@ -762,6 +834,7 @@ def finetune(cfg: FinetuneConfig) -> None:
         window_size=cfg.window_size + 1,        # for constructing history latent actions
         training_phase='post-training',
         load_camera_views=camera_names,
+        load_proprio=cfg.use_proprio,
     )
 
     # [Important] Save Dataset Statistics =>> used to de-normalize actions for inference!
@@ -812,6 +885,11 @@ def finetune(cfg: FinetuneConfig) -> None:
                 batch["pixel_values"] = batch["pixel_values"].to(torch.bfloat16).to(device_id)
                 batch['actions'] = batch['actions'].to(device_id)
                 batch['latent_action_idx'] = batch['latent_action_idx'].to(device_id)
+                if "proprio" in batch:
+                    batch["proprio"] = batch["proprio"].to(
+                        device=torch.device("cuda", device_id),
+                        dtype=torch.float32,
+                    )
                 if "future_dino_patches" in batch:
                     batch["future_dino_patches"] = batch["future_dino_patches"].to(device_id)
                 if "future_dino_targets" in batch:
@@ -904,6 +982,9 @@ def finetune(cfg: FinetuneConfig) -> None:
                             "lam_camera_name": cfg.lam_camera_name,
                             "use_future_prompt": cfg.use_future_prompt,
                             "use_future_gate": cfg.use_future_gate,
+                            "use_proprio": cfg.use_proprio,
+                            "proprio_dim": cfg.proprio_dim,
+                            "proprio_normalization": "bounds_q99",
                             "window_size": cfg.window_size,
                             "future_prompt_dropout_prob": cfg.future_prompt_dropout_prob,
                             "future_prompt_shuffle_prob": cfg.future_prompt_shuffle_prob,

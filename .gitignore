@@ -152,3 +152,24 @@ dmypy.json
 # Caches and Datasets
 cache/
 data/
+resources/
+runs/
+adapter-tmp/
+rollouts/
+download_logs/
+tmp/
+
+# Local simulator checkouts and work-in-progress integrations
+CALVIN/
+LIBERO-native/
+LIBERO-plus/
+RoboTwin/
+VLABench/
+VLABench.*/
+
+# Local task artifacts and automatic backups
+.codex_tmp/
+.config/
+.local/
+*.pre_*
+*.pre-*

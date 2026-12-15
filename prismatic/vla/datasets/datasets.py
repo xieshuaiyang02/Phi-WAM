@@ -94,6 +94,8 @@ class RLDSBatchTransformLIBERO_withHis:
     camera_names: Sequence[str] = ("primary",)
     lam_camera_name: str = "primary"
     multi_image: bool = False
+    use_proprio: bool = True
+    proprio_dim: int = 9
 
     def __call__(self, rlds_batch: Dict[str, Any]) -> Dict[str, Any]:
         """Converts a RLDS batch to the format expected by the OpenVLA collator/models."""
@@ -196,6 +198,17 @@ class RLDSBatchTransformLIBERO_withHis:
             latent_action_idx=latent_action_idx,
             dataset_name=dataset_name,
         )
+        if self.use_proprio:
+            proprio = np.asarray(
+                rlds_batch["observation"]["proprio"][randomized_overlap],
+                dtype=np.float32,
+            ).copy()
+            if proprio.shape != (self.proprio_dim,):
+                raise ValueError(
+                    f"Expected {self.proprio_dim}D LIBERO proprio at the current observation, "
+                    f"got shape {proprio.shape}."
+                )
+            output["proprio"] = proprio
         if self.use_future_prompt:
             output["future_dino_patches"] = future_dino_patches
             output["future_dino_targets"] = future_dino_targets
@@ -360,6 +373,7 @@ class RLDSDataset(IterableDataset):
         image_aug: bool = False,
         training_phase: str = 'lam',
         load_camera_views: Sequence[str] = ("primary",),
+        load_proprio: bool = False,
     ) -> None:
         """Lightweight wrapper around RLDS TFDS Pipeline for use with PyTorch/OpenVLA Data Loaders."""
         self.data_root_dir, self.data_mix, self.batch_transform = data_root_dir, data_mix, batch_transform
@@ -377,7 +391,7 @@ class RLDSDataset(IterableDataset):
             mixture_spec,
             load_camera_views=tuple(load_camera_views),
             load_depth=False,
-            load_proprio=False,
+            load_proprio=load_proprio,
             load_language=True,
             action_proprio_normalization_type=NormalizationType.BOUNDS_Q99,
         )

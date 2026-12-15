@@ -1,3 +1,5 @@
+import os
+from pathlib import Path
 from typing import Dict, List
 
 import torch
@@ -15,6 +17,23 @@ from torchvision import transforms
 # Use timm's names
 IMAGENET_DEFAULT_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_DEFAULT_STD = (0.229, 0.224, 0.225)
+
+
+def load_dinov2_vitb14_reg():
+    """Load DINOv2 from Torch Hub or an explicitly configured offline checkout."""
+    local_repo = os.environ.get("PHIWAM_DINOV2_REPO")
+    if local_repo:
+        repo_path = Path(local_repo).expanduser().resolve()
+        if not repo_path.is_dir():
+            raise FileNotFoundError(
+                f"PHIWAM_DINOV2_REPO does not point to a directory: {repo_path}"
+            )
+        return torch.hub.load(
+            str(repo_path), "dinov2_vitb14_reg", source="local", pretrained=True
+        )
+    return torch.hub.load(
+        "facebookresearch/dinov2", "dinov2_vitb14_reg", source="github", pretrained=True
+    )
 
 
 class UncontrolledDINOLatentActionModel(nn.Module):
@@ -40,7 +59,7 @@ class UncontrolledDINOLatentActionModel(nn.Module):
         patch_token_dim = in_dim * patch_size ** 2
 
         self.dino_transform = transforms.Normalize(mean=IMAGENET_DEFAULT_MEAN, std=IMAGENET_DEFAULT_STD)
-        self.dino_encoder = torch.hub.load('facebookresearch/dinov2', 'dinov2_vitb14_reg')
+        self.dino_encoder = load_dinov2_vitb14_reg()
         self.dino_encoder.requires_grad_(False)
 
         dino_dim = 768
@@ -78,12 +97,13 @@ class UncontrolledDINOLatentActionModel(nn.Module):
         )
 
         # Load T5 text encoder model
-        self.text_encoder = T5EncoderModel.from_pretrained('./t5-base')
+        t5_path = os.environ.get("PHIWAM_T5_PATH", "t5-base")
+        self.text_encoder = T5EncoderModel.from_pretrained(t5_path)
         self.text_encoder.requires_grad_(False)
         self.lang_proj = nn.Linear(768, model_dim)
 
         # Load T5 tokenizer
-        self.tokenizer = T5Tokenizer.from_pretrained('./t5-base')
+        self.tokenizer = T5Tokenizer.from_pretrained(t5_path)
 
     def encode_text(self, lang: List):
         # Tokenize the batch with padding to the longest sequence
@@ -189,7 +209,7 @@ class ControllableDINOLatentActionModel(nn.Module):
         patch_token_dim = in_dim * patch_size ** 2
 
         self.dino_transform = transforms.Normalize(mean=IMAGENET_DEFAULT_MEAN, std=IMAGENET_DEFAULT_STD)
-        self.dino_encoder = torch.hub.load('facebookresearch/dinov2', 'dinov2_vitb14_reg')
+        self.dino_encoder = load_dinov2_vitb14_reg()
         self.dino_encoder.requires_grad_(False)
 
         dino_dim = 768

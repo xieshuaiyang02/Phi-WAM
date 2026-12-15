@@ -73,10 +73,26 @@ def get_action(cfg, model, obs, task_label, processor=None):
     return action
 
 
-def get_latent_action(cfg, model, obs, task_label, processor=None, hist_action=''):
+def get_latent_action(
+    cfg,
+    model,
+    obs,
+    task_label,
+    processor=None,
+    hist_action='',
+    forced_latent_indices=None,
+):
     """Queries the model to get an action."""
     latent_action = get_vla_latent_action(
-        model, processor, cfg.pretrained_checkpoint, obs, task_label, cfg.unnorm_key, center_crop=cfg.center_crop, hist_action=hist_action,
+        model,
+        processor,
+        cfg.pretrained_checkpoint,
+        obs,
+        task_label,
+        cfg.unnorm_key,
+        center_crop=cfg.center_crop,
+        hist_action=hist_action,
+        forced_latent_indices=forced_latent_indices,
     )
 
     return latent_action
