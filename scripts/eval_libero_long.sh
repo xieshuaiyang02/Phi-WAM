@@ -6,7 +6,7 @@ set -euo pipefail
 : "${LAM_CHECKPOINT:?Set LAM_CHECKPOINT to lam-stage-2.ckpt.}"
 
 NUM_TRIALS="${NUM_TRIALS:-50}"
-EXEC_HORIZON="${EXEC_HORIZON:-6}"
+EXEC_HORIZON="${EXEC_HORIZON:-1}"
 SEED="${SEED:-7}"
 LOG_DIR="${LOG_DIR:-./experiments/eval_logs}"
 LIVE_IMAGE_PATH="${LIVE_IMAGE_PATH:-./rollouts/live_libero_long.jpg}"

@@ -144,7 +144,7 @@ export ACTION_DECODER="$RUN_ROOT/<run-name>/action_decoder-10000.pt"
 CUDA_VISIBLE_DEVICES=0 bash scripts/eval_libero_long.sh
 ```
 
-The default evaluates 50 episodes per task, predicts 12 actions, and executes 6 before replanning.
+The default evaluates 50 episodes per task, predicts 12 actions, and executes 1 before replanning.
 Set `EXEC_HORIZON` to change the execution horizon. The latest frame is saved to
 `rollouts/live_libero_long.jpg` and logs to `experiments/eval_logs/`.
 
