@@ -26,7 +26,9 @@ LIBERO-Plus Long are also supported with their corresponding data and benchmark 
 </p>
 
 The model uses a 7B vision-language backbone, four transition tokens, and a 12-step action horizon.
-The released LIBERO Long checkpoint uses primary and wrist images with 9-D proprioception.
+The released LIBERO Long checkpoint uses primary and wrist images with 9-D proprioception. It is
+not the checkpoint used for the paper's zero-shot LIBERO-Plus Long evaluation; please follow the
+paper's protocol to reproduce that experiment.
 
 **Reproducibility note:** The current code selects control-irrelevant codebook index 0 rather than
 a zero vector. Its Stage-2 initialization and freezing also differ from the paper's description;
@@ -154,8 +156,8 @@ Set `EXEC_HORIZON` to change the execution horizon. The latest frame is saved to
 `rollouts/live_libero_long.jpg` and logs to `experiments/eval_logs/`.
 
 For other LIBERO suites, set `DATASET_NAME` for training and `TASK_SUITE_NAME` and `UNNORM_KEY`
-for evaluation. For LIBERO-Plus Long, install LIBERO-Plus and use
-`TASK_SUITE_NAME=libero_plus_10` with the checkpoint's matching normalization key.
+for evaluation. To reproduce zero-shot LIBERO-Plus Long, train on LIBERO Long using the paper's
+third-person-only observation setting, then evaluate according to its protocol.
 
 ## Results
 
