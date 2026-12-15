@@ -123,8 +123,6 @@ Use the decoder and merged policy from the **same step** for evaluation.
 To evaluate the released 10,000-step checkpoint instead of training, download the merged policy,
 matching action decoder, and dataset statistics from our model repository:
 
-**Upload in progress:** wait until all model files are available before downloading.
-
 ```bash
 huggingface-cli download shuaiyangX/Phi-WAM-LIBERO-Long \
   --local-dir "$PHIWAM_ASSETS/phiwam-libero-long"
