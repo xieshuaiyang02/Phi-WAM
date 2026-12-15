@@ -40,6 +40,10 @@ images together with 9-D proprioception; the implementation also supports single
 not numerically identical to setting the corresponding embedding to zero as written in the paper.
 The released checkpoint retains the behavior used by the current implementation; its exact
 historical Stage-2 checkpoint provenance has not been independently established.
+The included Stage-2 pretraining code also loads only Stage-1 parameters whose names contain `vq`
+or `action_latent`, and freezes the control-irrelevant codebook but not its query branch. These
+details differ from the paper's description of Stage-2 initialization and freezing; they do not
+establish how the separately distributed upstream Stage-2 checkpoint was trained.
 
 ## Quick Start: LIBERO Long
 
