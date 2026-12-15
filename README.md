@@ -6,7 +6,8 @@
 
 📑 [arXiv](https://arxiv.org/abs/2612.06836) ·
 🏠 [Project Page](https://phi-wam.netlify.app/) ·
-[🚀 Quick Start](#quick-start-libero-long) · [Results](#results)
+🤗 [LIBERO Long Model](https://huggingface.co/shuaiyangX/Phi-WAM-LIBERO-Long) ·
+[🚀 Quick Start](#quick-start-libero-long)
 
 </div>
 
@@ -34,12 +35,18 @@ evidence-calibrated action decoder. It uses four transition tokens, a 16-entry c
 128-dimensional embeddings, and a 12-step action horizon. The example below uses primary and wrist
 images together with 9-D proprioception; the implementation also supports single-view policies.
 
+**Implementation note.** The current frozen world-model path uses control-irrelevant codebook index
+0 when the control-irrelevant code is disabled. This codebook entry is not a zero vector, so it is
+not numerically identical to setting the corresponding embedding to zero as written in the paper.
+The released checkpoint retains the behavior used by the current implementation; its exact
+historical Stage-2 checkpoint provenance has not been independently established.
+
 ## Quick Start: LIBERO Long
 
 The example assumes Linux, an NVIDIA GPU, CUDA, and Conda. Commands are run from the repository
 root. The downloadable VLA initialization and Stage-2 latent-action model are upstream pretrained
-assets, not a fine-tuned Φ-WAM policy. A Φ-WAM checkpoint must be trained as below or obtained
-separately; no fine-tuned policy weights are bundled in this repository.
+assets, not a fine-tuned Φ-WAM policy. The separately released Φ-WAM LIBERO Long checkpoint can
+be downloaded for evaluation as shown below.
 
 ### 1. Set up the environment
 
@@ -77,29 +84,35 @@ provide the loader libraries.
 ### 2. Download model assets and demonstrations
 
 The following commands use the `huggingface-cli` installed with this project's pinned
-`huggingface_hub` version. They download the public VLA initialization, Stage-2 latent-action
-checkpoint, and LIBERO Long RLDS demonstrations:
+`huggingface_hub` version. Both training and evaluation need the Stage-2 latent-action checkpoint
+and DINOv2 encoder:
 
 ```bash
 export PHIWAM_ASSETS="$PWD/assets-local"
 export TORCH_HOME="$PHIWAM_ASSETS/torch"
 mkdir -p "$PHIWAM_ASSETS"
 
-huggingface-cli download qwbu/univla-7b \
-  --local-dir "$PHIWAM_ASSETS/vla-base"
 huggingface-cli download qwbu/univla-latent-action-model lam-stage-2.ckpt \
   --local-dir "$PHIWAM_ASSETS/lam"
-huggingface-cli download openvla/modified_libero_rlds \
-  --repo-type dataset --include 'libero_10_no_noops/**' \
-  --local-dir "$PHIWAM_ASSETS/modified_libero_rlds"
 
 # Cache the DINOv2 ViT-B/14-reg encoder and its pretrained weights.
 python -c 'import torch; torch.hub.load("facebookresearch/dinov2", "dinov2_vitb14_reg", pretrained=True, trust_repo=True)'
 ```
 
-The base VLA is about 15 GB, the Stage-2 checkpoint about 2.8 GB, and the Long RLDS data about
-3.7 GB; allow additional space for DINOv2, caches, and training checkpoints. Access to model
-assets may require accepting upstream license terms and signing in with `huggingface-cli login`.
+For training, additionally download the upstream VLA initialization and LIBERO Long RLDS data. If
+you only want to evaluate the released Φ-WAM checkpoint, skip these two downloads and Step 3:
+
+```bash
+huggingface-cli download qwbu/univla-7b \
+  --local-dir "$PHIWAM_ASSETS/vla-base"
+huggingface-cli download openvla/modified_libero_rlds \
+  --repo-type dataset --include 'libero_10_no_noops/**' \
+  --local-dir "$PHIWAM_ASSETS/modified_libero_rlds"
+```
+
+The base VLA and released fine-tuned policy are each about 15 GB, the Stage-2 checkpoint is about
+2.8 GB, and the Long RLDS data about 3.7 GB; allow additional space for DINOv2 and caches. Access
+to model assets may require accepting upstream license terms and signing in with `huggingface-cli login`.
 For offline use, set `PHIWAM_DINOV2_REPO` to a local DINOv2 checkout and `TORCH_HOME` to its
 prepopulated weight cache. Stage-1 latent-action pretraining additionally needs T5-base; use
 `PHIWAM_T5_PATH` to select a local copy if needed.
@@ -141,6 +154,30 @@ The run name and full output paths are printed during training. Select the decod
 policy from the **same step**; both are required for evaluation.
 
 ### 4. Evaluate LIBERO Long
+
+To evaluate the released 10,000-step checkpoint instead of training, download the merged policy,
+matching action decoder, and dataset statistics from our model repository:
+
+**Upload in progress:** wait until all model shards and the decoder are available before running
+the following commands. The repository may be incomplete while the upload is running.
+
+```bash
+huggingface-cli download shuaiyangX/Phi-WAM-LIBERO-Long \
+  --local-dir "$PHIWAM_ASSETS/phiwam-libero-long"
+
+export POLICY_CHECKPOINT="$PHIWAM_ASSETS/phiwam-libero-long/policy"
+export ACTION_DECODER="$PHIWAM_ASSETS/phiwam-libero-long/action_decoder-10000.pt"
+export LAM_CHECKPOINT="$PHIWAM_ASSETS/lam/lam-stage-2.ckpt"
+
+CUDA_VISIBLE_DEVICES=0 bash scripts/eval_libero_long.sh
+```
+
+The separately downloaded Stage-2 latent-action checkpoint and DINOv2 encoder in Step 2 are also
+required at evaluation time. The released checkpoint uses primary and wrist images with 9-D
+proprioception; it should not be equated with the paper's third-person-only LIBERO-Plus setup.
+Its training step is not itself an estimate of success rate.
+
+To evaluate a checkpoint produced by your own training run, use matching artifacts instead:
 
 ```bash
 export POLICY_CHECKPOINT="$RUN_ROOT/<run-name>--10000_chkpt"
@@ -206,5 +243,7 @@ also follow the original licenses and citation requirements for these assets.
 
 ## License
 
-The repository is released under the [Apache License 2.0](LICENSE). Third-party code, checkpoints,
+The repository code is released under the [Apache License 2.0](LICENSE). Released model weights
+incorporate a Llama-2 backbone and are subject to the Llama 2 Community License and applicable
+upstream terms; see the model card and accompanying license. Other third-party checkpoints,
 datasets, and simulator assets remain subject to their own licenses and terms.
